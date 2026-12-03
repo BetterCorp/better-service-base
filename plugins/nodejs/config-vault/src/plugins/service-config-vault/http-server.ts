@@ -582,6 +582,7 @@ export class VaultHttpServer {
         config: parseJsonObject(body.config) ?? {},
         sensitiveClearPaths: parseStringArray(body.sensitiveClearPaths),
       });
+      setResponseStatus(event, 202);
       return { success: true };
     }));
 
@@ -636,6 +637,7 @@ export class VaultHttpServer {
         sensitiveClearPaths: parseStringArray(body.sensitiveClearPaths),
         allowEnvOverrides: parseOptionalBoolean(body.allowEnvOverrides),
       });
+      setResponseStatus(event, 202);
       return { success: true };
     }));
 
@@ -2632,8 +2634,20 @@ function formScript(): string {
           }
           return;
         }
+        if (status) {
+          status.textContent = 'Saved.';
+          status.className = 'status ok';
+          status.setAttribute('role', 'status');
+        }
         form.dispatchEvent(new Event('vault:saved', { bubbles: true }));
-        location.href = form.dataset.redirect || location.pathname;
+        const redirect = new URL(form.dataset.redirect || location.pathname, location.href);
+        if (redirect.origin === location.origin && redirect.pathname === location.pathname && redirect.search === location.search) {
+          // A hash-only navigation does not fetch the updated form.
+          if (redirect.hash !== location.hash) history.replaceState(history.state, '', redirect);
+          location.reload();
+        } else {
+          location.assign(redirect);
+        }
       } catch (error) {
         if (status) {
           showVaultError(status, error, 'Save failed');

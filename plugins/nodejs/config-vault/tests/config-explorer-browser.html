@@ -118,7 +118,27 @@ frame.onload = async () => {
     newConfig.querySelector('[data-optional-field="appsOAuth"] [data-optional-toggle]').click();
     const unsetUrl = newConfig.querySelector('[data-config-path="appsOAuth.databaseUrl"]');
     assert(!unsetUrl.readOnly && unsetUrl.required && !unsetUrl.closest('[data-sensitive-field]').querySelector('[data-sensitive-replace]'), 'Unset secret is editable immediately');
-    result.textContent = 'PASS: explorer, secret replacements, validation and retry, collapsed groups';
+    newConfig.dispatchEvent(new win.Event('vault:saved', { bubbles: true }));
+
+    choose('oauth (unsaved)');
+    win.history.replaceState(null, '', oauth.dataset.redirect);
+    win.fetch = async () => new win.Response(JSON.stringify({ success: true }), { status: 202 });
+    const savedStatus = new Promise((resolve) => {
+      oauth.addEventListener('vault:saved', () => resolve(oauth.querySelector('.status').textContent), { once: true });
+    });
+    frame.onload = null;
+    const reloaded = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Successful save did not reload the config')), 5000);
+      frame.addEventListener('load', () => {
+        clearTimeout(timeout);
+        resolve(frame.contentDocument);
+      }, { once: true });
+    });
+    oauth.requestSubmit();
+    const [status, refreshed] = await Promise.all([savedStatus, reloaded]);
+    assert(status === 'Saved.', 'Successful response clears Saving status before navigation');
+    assert(refreshed !== doc && refreshed.querySelector('[data-config-tree] [aria-current="true"]').textContent === 'oauth', 'Reload fetches a fresh document and reopens the saved config');
+    result.textContent = 'PASS: explorer, secret replacements, validation and retry, collapsed groups, save confirmation and reload';
   } catch (error) { result.textContent = 'FAIL: ' + error.message; }
 };
 </script></html>

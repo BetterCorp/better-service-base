@@ -910,11 +910,11 @@ module.exports = async ({ pluginRoot }) => {
     await postJson(port, '/api/plugins/delete', { id: 'root-plugin' });
     await postJson(port, '/api/plugins/cleanup', {});
     await postJson(port, '/api/drafts', { profileId: 'profile-1', config: { services: { api: { plugin: 'service-api', enabled: true } } } });
-    await postJson(port, '/api/profile-plugins', { profileId: 'profile-1', section: 'services', name: 'shared', plugin: 'service-api', enabled: true, config: { host: 'service-specific' } });
-    await postJson(port, '/api/profile-plugins', { profileId: 'profile-1', section: 'services', name: 'api', plugin: 'service-api', enabled: true, config: { host: '0.0.0.0', port: 3200 } });
+    await postJson(port, '/api/profile-plugins', { profileId: 'profile-1', section: 'services', name: 'shared', plugin: 'service-api', enabled: true, config: { host: 'service-specific' } }, 202);
+    await postJson(port, '/api/profile-plugins', { profileId: 'profile-1', section: 'services', name: 'api', plugin: 'service-api', enabled: true, config: { host: '0.0.0.0', port: 3200 } }, 202);
     await postJson(port, '/api/profile-plugins/delete', { profileId: 'profile-1', section: 'services', name: 'api' });
     await postJson(port, '/api/profile-plugins/copy', { sourceProfileId: 'profile-1', targetProfileId: 'profile-2', section: 'services', name: 'api', overwrite: 'on' });
-    await postJson(port, '/api/application-profile-plugins', { applicationProfileId: 'app-profile-1', section: 'services', name: 'shared', plugin: 'service-api', enabled: true, config: { host: 'shared' } });
+    await postJson(port, '/api/application-profile-plugins', { applicationProfileId: 'app-profile-1', section: 'services', name: 'shared', plugin: 'service-api', enabled: true, config: { host: 'shared' } }, 202);
     await postJson(port, '/api/application-profile-plugins/delete', { applicationProfileId: 'app-profile-1', section: 'services', name: 'shared' });
     await postJson(port, '/api/application-profile-publish', { applicationProfileId: 'app-profile-1' });
     await postJson(port, '/api/runtime-keys', { profileId: 'profile-1', name: 'api-default', containerName: 'api-1' });
@@ -1003,7 +1003,7 @@ function assertScriptsParse(html) {
   for (const script of scripts) new Function(script[1]);
 }
 
-async function postJson(port, pathname, body) {
+async function postJson(port, pathname, body, expectedStatus = 200) {
   const response = await fetch(`http://127.0.0.1:${port}${pathname}`, {
     method: 'POST',
     headers: {
@@ -1013,7 +1013,8 @@ async function postJson(port, pathname, body) {
     },
     body: JSON.stringify(body),
   });
-  assert.equal(response.status, 200);
+  assert.equal(response.status, expectedStatus, pathname);
+  if (expectedStatus === 202) assert.deepEqual(await response.json(), { success: true });
 }
 
 function freePort() {
