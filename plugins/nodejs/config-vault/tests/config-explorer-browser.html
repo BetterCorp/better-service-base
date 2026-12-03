@@ -40,6 +40,8 @@ frame.onload = async () => {
     search.dispatchEvent(new win.Event('input'));
     choose('shared');
     assert(current()[0].querySelector('[data-inherited-override-form]'), 'Inherited editor retains override form');
+    const inheritedOverride = current()[0].querySelector('[data-override-field="host"]');
+    assert(inheritedOverride.querySelector('[data-override-content]').hidden, 'Unchecked override group is collapsed');
     choose('Add Plugin');
     assert(current()[0].querySelector('[data-plugin-picker]'), 'Add config remains accessible');
     const leave = new win.Event('beforeunload', { cancelable: true });
@@ -58,8 +60,65 @@ frame.onload = async () => {
     win.dispatchEvent(destinationOnly);
     assert(!destinationOnly.defaultPrevented, 'Copy destination selection is not a config edit');
     assert(!doc.documentElement.innerHTML.includes('must-stay-secret'), 'Stored credentials stay redacted');
-    result.textContent = 'PASS: selection, retained edits, nested groups, search, inheritance, adding, unsaved protection, secret redaction';
-    choose('api');
+
+    choose('oauth');
+    const oauth = current()[0].querySelector('form[data-config-form]');
+    const control = (path) => oauth.querySelector('[data-config-path="' + path + '"]');
+    const replace = (path) => control(path).closest('[data-sensitive-field]').querySelector('[data-sensitive-replace]');
+    const option = (path) => oauth.querySelector('[data-optional-field="' + path + '"]');
+    const set = (field, value) => {
+      field.value = value;
+      field.dispatchEvent(new win.Event('input', { bubbles: true }));
+    };
+    const valid = () => win.validateVaultConfig(oauth);
+    const urlPath = 'appsOAuth.databaseUrl';
+    const jsonPath = 'appsOAuth.encryption';
+    const extra = option('appsOAuth.extra');
+    assert(extra.querySelector('[data-optional-content]').hidden && control('appsOAuth.extra').disabled, 'Unchecked nested group hides and disables its contents');
+    assert(await valid(), 'Stored encrypted values validate without an entered replacement');
+    assert(control(urlPath).readOnly && !control(urlPath).willValidate && !control(urlPath).hasAttribute('pattern'), 'Stored URL is read-only and has no constraints');
+    oauth.querySelector('[data-version-lock]').click();
+    assert(await valid(), 'Stored fields are retained after unlocking a new catalog version');
+    assert(control(urlPath).readOnly, 'Rerender keeps the URL read-only');
+    replace(urlPath).click();
+    assert(!control(urlPath).readOnly && control(urlPath).required && control(urlPath).hasAttribute('pattern'), 'Replacement restores URL constraints');
+    set(control(urlPath), 'invalid');
+    assert(!await valid() && oauth.querySelector('.status').textContent.includes(urlPath), 'Native URL errors appear in the summary');
+    replace(urlPath).click();
+    assert(control(urlPath).readOnly && !control(urlPath).value && !control(urlPath).hasAttribute('pattern'), 'Cancel discards the replacement and its constraints');
+    replace(jsonPath).click();
+    set(control(jsonPath), '{"key":');
+    assert(!await valid() && oauth.querySelector('.status').textContent.includes(jsonPath + ': Enter valid JSON.'), 'Malformed JSON reports its field');
+    set(control(jsonPath), '{"key":"no"}');
+    assert(!await valid() && control(jsonPath).getAttribute('aria-invalid') === 'true', 'Nested schema error flags the JSON input');
+    set(control(jsonPath), '{"key":"new-key"}');
+    assert(await valid(), 'Corrected JSON can be saved on retry');
+    assert(!Object.hasOwn(JSON.parse(oauth.elements.config.value).appsOAuth, 'databaseUrl'), 'Payload omits the retained URL');
+    assert(JSON.parse(oauth.elements.config.value).appsOAuth.encryption.key === 'new-key', 'Payload includes the replacement');
+    const toggle = option('appsOAuth').querySelector('[data-optional-toggle]');
+    toggle.click();
+    assert(option('appsOAuth').querySelector('[data-optional-content]').hidden && control(urlPath).disabled, 'Parent toggle hides and disables the group');
+    assert(await valid() && JSON.parse(oauth.elements.sensitiveClearPaths.value).includes(urlPath), 'Disabling the group explicitly clears its stored secret');
+    toggle.click();
+    assert(control(urlPath).readOnly && !control(urlPath).disabled && control('appsOAuth.extra').disabled, 'Re-enabling preserves secret and nested toggle state');
+    const payload = new Promise((resolve) => {
+      win.fetch = async (url, init) => {
+        resolve(JSON.parse(init.body));
+        return new win.Response(JSON.stringify({ secret: 'preview' }));
+      };
+    });
+    oauth.requestSubmit();
+    const savedConfig = JSON.parse((await payload).config);
+    assert(savedConfig.appsOAuth.encryption.key === 'new-key' && !Object.hasOwn(savedConfig.appsOAuth, 'databaseUrl'), 'Form submits a replacement without overwriting the retained URL');
+    choose('Add Plugin');
+    const newConfig = current()[0].querySelector('form[data-config-form]');
+    const picker = newConfig.querySelector('[data-plugin-picker]');
+    picker.value = 'plugin-oauth-latest';
+    picker.dispatchEvent(new win.Event('change', { bubbles: true }));
+    newConfig.querySelector('[data-optional-field="appsOAuth"] [data-optional-toggle]').click();
+    const unsetUrl = newConfig.querySelector('[data-config-path="appsOAuth.databaseUrl"]');
+    assert(!unsetUrl.readOnly && unsetUrl.required && !unsetUrl.closest('[data-sensitive-field]').querySelector('[data-sensitive-replace]'), 'Unset secret is editable immediately');
+    result.textContent = 'PASS: explorer, secret replacements, validation and retry, collapsed groups';
   } catch (error) { result.textContent = 'FAIL: ' + error.message; }
 };
 </script></html>

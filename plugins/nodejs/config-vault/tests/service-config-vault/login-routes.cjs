@@ -325,6 +325,32 @@ module.exports = async ({ pluginRoot }) => {
           configSchema: null,
           eventSchema: null,
         }];
+        const oauthPlugin = {
+          ...pluginCatalog[0],
+          id: 'plugin-oauth',
+          name: 'service-oauth',
+          pluginId: 'service-oauth',
+          packageName: '@bsb/service-oauth',
+          configSchema: { root: {
+            kind: 'object',
+            properties: {
+              appsOAuth: { kind: 'optional', inner: {
+                kind: 'object',
+                required: ['databaseUrl', 'encryption'],
+                properties: {
+                  databaseUrl: { kind: 'string', pattern: '^postgresql://', metadata: { sensitive: true } },
+                  encryption: {
+                    kind: 'object', metadata: { sensitive: true }, required: ['key'],
+                    properties: { key: { kind: 'string', minLength: 4 } },
+                  },
+                  extra: { kind: 'optional', inner: { kind: 'string', minLength: 4 } },
+                },
+              } },
+              port: { kind: 'int32', min: 1, default: 3200 },
+            },
+          } },
+        };
+        pluginCatalog.push(oauthPlugin, { ...oauthPlugin, id: 'plugin-oauth-latest', version: '1.1.0' });
         return {
           application: { id: 'app-1', name: 'App', description: 'Main app' },
           group: { id: 'group-1', applicationId: 'app-1', name: 'api' },
@@ -345,7 +371,13 @@ module.exports = async ({ pluginRoot }) => {
           applications: [{ id: 'app-1', name: 'App', description: 'Main app' }, { id: 'app-2', name: 'Other App' }],
           applicationProfiles: [{ id: 'app-profile-1', applicationId: 'app-1', name: 'default', activeVersionId: null }],
           plugins: pluginCatalog,
-          draft: { observable: {}, events: {}, services: { api: { plugin: 'service-api', enabled: true, autoPinned: true, allowEnvOverrides: true, config: { credentials: { api: 'must-stay-secret' } } }, worker: { plugin: 'service-api', enabled: false } } },
+          draft: { observable: {}, events: {}, services: {
+            api: { plugin: 'service-api', enabled: true, autoPinned: true, allowEnvOverrides: true, config: { credentials: { api: 'must-stay-secret' } } },
+            worker: { plugin: 'service-api', enabled: false },
+            oauth: { plugin: 'service-oauth', version: '1.0.0', enabled: true, config: {
+              appsOAuth: { databaseUrl: 'postgresql://must-stay-secret', encryption: { key: 'must-stay-secret' } },
+            } },
+          } },
           inheritedDraft: { observable: {}, events: {}, services: { shared: { plugin: 'service-api', enabled: true, config: { host: 'shared' } } } },
           configState: { state: 'draft-only', draftUpdatedAt: '2026-01-03T00:00:00.000Z', publishedAt: null },
           inheritedConfigState: { state: 'published', draftUpdatedAt: '2026-01-02T00:00:00.000Z', publishedAt: '2026-01-02T00:00:00.000Z' },
@@ -607,13 +639,17 @@ module.exports = async ({ pluginRoot }) => {
     assert.match(deploymentHtml, /data-config-path="host"/);
     assert.doesNotMatch(deploymentHtml, /must-stay-secret/);
     assert.match(deploymentHtml, /data-config-path="credentials" data-kind="json" data-sensitive="true" data-secret-set="true"/);
+    const storedUrl = deploymentHtml.match(/<input[^>]*data-config-path="appsOAuth\.databaseUrl"[^>]*>/)?.[0];
+    assert.match(storedUrl, /\breadonly\b/);
+    assert.doesNotMatch(storedUrl, /\s(required|pattern|minlength)=|\srequired[ >]/);
+    assert.match(deploymentHtml, /data-optional-content hidden>/);
     assert.match(deploymentHtml, /schema-meta overrideable">overrideable/);
     assert.doesNotMatch(deploymentHtml, /declared path/);
     assert.match(deploymentHtml, /import\('\/assets\/anyvali\/index\.js'\)/);
     assert.match(deploymentHtml, /createFormBindings/);
-    assert.match(deploymentHtml, /schema\.safeParse\(readConfigForm\(form\)\)/);
+    assert.match(deploymentHtml, /schema\.safeParse\(validationConfig\)/);
     assert.match(deploymentHtml, /setAttribute\('aria-invalid', 'true'\)/);
-    assert.match(deploymentHtml, /addEventListener\('invalid'/);
+    assert.match(deploymentHtml, /field\.willValidate && !field\.validity\.valid/);
     assert.match(deploymentHtml, /HTTP port/);
     assert.match(deploymentHtml, /required/);
     assert.match(deploymentHtml, /default: 3200/);

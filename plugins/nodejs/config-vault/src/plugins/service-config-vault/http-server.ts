@@ -2036,7 +2036,7 @@ function inheritedOverrideSection(
     return `<details class="plugin-card">
       <summary><span>${escapeHtml(name)}</span><span class="actions"><span class="chip">${escapeHtml(pluginLabel)} / ${localEntry ? 'overridden' : 'inherited'}</span>${enabledBadge(effective.enabled)}${lockedBadge(effective)}${envOverridesBadge(effective)}</span></summary>
       <div class="plugin-card-body">
-        <form data-api="/api/profile-plugins" data-redirect="${escapeHtml(redirect)}" data-config-form data-inherited-override-form>
+        <form data-api="/api/profile-plugins" data-redirect="${escapeHtml(redirect)}" data-config-form data-inherited-override-form data-current-catalog-id="${escapeHtml(catalog?.id ?? '')}">
           <input type="hidden" name="profileId" value="${escapeHtml(data.profile.id)}">
           <input type="hidden" name="section" value="${escapeHtml(section)}">
           <input type="hidden" name="name" value="${escapeHtml(name)}">
@@ -2054,7 +2054,7 @@ function inheritedOverrideSection(
             ${input('pluginDisplay', 'Plugin', false, pluginLabel).replace('name="pluginDisplay"', 'name="pluginDisplay" disabled')}
             <div class="schema-optional" data-enabled-override>
               <label class="schema-toggle"><input type="checkbox" data-enabled-override-toggle ${enabledOverridden ? 'checked' : ''}>Override enabled</label>
-              <label>Enabled<select name="enabled">${effective.enabled ? '<option value="true" selected>Enabled</option><option value="false">Disabled</option>' : '<option value="true">Enabled</option><option value="false" selected>Disabled</option>'}</select></label>
+              <label data-enabled-override-content ${enabledOverridden ? '' : 'hidden'}>Enabled<select name="enabled">${effective.enabled ? '<option value="true" selected>Enabled</option><option value="false">Disabled</option>' : '<option value="true">Enabled</option><option value="false" selected>Disabled</option>'}</select></label>
             </div>
             ${envOverrideControl(catalog?.configSchema, localEntry?.allowEnvOverrides === true)}
           </div>
@@ -2282,8 +2282,7 @@ function renderSchemaControl(
   const help = sensitive ? '' : schemaHelp(rawNode, node, required);
   let control = '';
   if (sensitive) {
-    const isSet = rawValue !== undefined;
-    control = `<div class="schema-sensitive" data-sensitive-field="${escapeHtml(path)}"><label>${escapeHtml(key)}<input type="password" data-config-path="${escapeHtml(path)}" data-kind="${node.kind === 'string' ? 'string' : 'json'}" data-sensitive="true" data-secret-set="${isSet}" ${isSet ? 'disabled placeholder="(encrypted value set)"' : inputAttrs(node, required, 'string')}>${node.kind === 'string' ? '' : '<span class="schema-help">Enter the complete value as JSON to replace it.</span>'}</label>${isSet ? '<label class="schema-toggle"><input type="checkbox" data-sensitive-replace>Replace encrypted value</label>' : ''}</div>`;
+    control = renderSensitiveField(escapeHtml, key, path, node.kind === 'string' ? 'string' : 'json', required, rawValue !== undefined);
     if (node.kind !== 'string') control += `<div class="schema-json-example"><span class="schema-help">Example JSON structure (includes optional fields). Replace placeholders and adjust values for your setup.</span><pre><code>${escapeHtml(JSON.stringify(schemaJsonExample(rawNode), null, 2))}</code></pre></div>`;
   } else if (node.kind === 'object' && objectField(node.properties)) {
     control = `<fieldset class="schema-box" data-config-group="${escapeHtml(path)}"><legend>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}</legend>${help}${renderProperties(node.properties as Record<string, unknown>, isRecord(value) ? value : {}, path, requiredSet(node), false, options)}</fieldset>`;
@@ -2326,6 +2325,15 @@ function renderSchemaControl(
     control = overrideShell(path, control, valueAtPath(options.overrideConfig ?? {}, path) !== undefined);
   }
   return control;
+}
+
+function renderSensitiveField(escape: (value: string) => string, key: string, path: string, kind: string, required: boolean, isSet: boolean): string {
+  const state = isSet ? 'readonly placeholder="(encrypted value set)"' : required ? 'required' : '';
+  return '<div class="schema-sensitive" data-sensitive-field="' + escape(path) + '"><label>' + escape(key)
+    + '<input type="password" data-config-path="' + escape(path) + '" data-kind="' + kind
+    + '" data-sensitive="true" data-secret-set="' + isSet + '" data-sensitive-required="' + required + '" ' + state + '>'
+    + (kind === 'json' ? '<span class="schema-help">Enter the complete value as JSON.</span>' : '') + '</label>'
+    + (isSet ? '<label class="schema-toggle"><input type="checkbox" data-sensitive-replace>Replace encrypted value</label>' : '') + '</div>';
 }
 
 function renderUnionControl(
@@ -2438,14 +2446,14 @@ function fieldMeta(rawNode: Record<string, unknown> | null, node: Record<string,
 function optionalShell(key: string, path: string, control: string, enabled: boolean): string {
   return `<div class="schema-optional" data-optional-field="${escapeHtml(path)}">
     <label class="schema-toggle"><input type="checkbox" data-optional-toggle ${enabled ? 'checked' : ''}>Enable ${escapeHtml(key)}</label>
-    <div data-optional-content>${control}</div>
+    <div data-optional-content ${enabled ? '' : 'hidden'}>${control}</div>
   </div>`;
 }
 
 function overrideShell(path: string, control: string, enabled: boolean): string {
   return `<div class="schema-override" data-override-field="${escapeHtml(path)}">
     <label class="schema-toggle"><input type="checkbox" data-override-toggle data-override-path="${escapeHtml(path)}" ${enabled ? 'checked' : ''}>Override this value</label>
-    <div data-override-content>${control}</div>
+    <div data-override-content ${enabled ? '' : 'hidden'}>${control}</div>
   </div>`;
 }
 
@@ -2572,10 +2580,10 @@ function formScript(): string {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       if (form.dataset.confirm && !confirm(form.dataset.confirm)) return;
-      if (window.validateVaultConfig && !await window.validateVaultConfig(form)) return;
       const status = form.querySelector('.status');
-      if (status) { status.textContent = 'Saving...'; status.className = 'status'; }
       try {
+        if (window.validateVaultConfig && !await window.validateVaultConfig(form)) return;
+        if (status) { status.textContent = 'Saving...'; status.className = 'status'; }
         if (form.hasAttribute('data-plugin-batch')) {
           await uploadPluginBatch(form, status);
           return;
@@ -2664,7 +2672,9 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
   return `<script>
   const vaultPluginCatalog = ${jsonForScript(catalog)};
   const anyValiSchemas = new Map();
+  const sensitiveBindingAttrs = new WeakMap();
   let anyValiForms;
+  let importAnyValiSchema;
   let anyValiLoadError;
   let anyValiFormSequence = 0;
   const anyValiReady = Promise.all([
@@ -2672,9 +2682,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     import('/assets/anyvali/forms/index.js'),
   ]).then(([anyVali, forms]) => {
     anyValiForms = forms;
-    for (const [id, item] of Object.entries(vaultPluginCatalog)) {
-      if (item.schema) anyValiSchemas.set(id, anyVali.importSchema(item.schema));
-    }
+    importAnyValiSchema = anyVali.importSchema;
     document.querySelectorAll('form[data-config-form]').forEach(applyAnyValiBindings);
   }).catch((error) => {
     anyValiLoadError = error;
@@ -2682,11 +2690,40 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
   function activeCatalogId(form) {
     return form.dataset.validationCatalogId || form.dataset.currentCatalogId || form.querySelector('[data-plugin-picker]')?.value || '';
   }
+  const browserSchemas = new WeakMap();
+  function browserSchema(doc) {
+    if (!browserSchemas.has(doc)) {
+      const retained = new Set();
+      const definitions = Object.fromEntries(Object.entries(doc.definitions || {}).map(([key, node]) =>
+        [key, schemaForEditableFields(node, retained)]));
+      browserSchemas.set(doc, { ...doc, definitions, root: schemaForEditableFields(doc.root || doc, retained) });
+    }
+    return browserSchemas.get(doc);
+  }
+  function schemaForEditableFields(node, retained, path = '') {
+    if (retained.has(path)) return { kind: 'unknown' };
+    if (node.kind === 'optional' || node.kind === 'nullable') {
+      const { schema, ...wrapper } = node;
+      return { ...wrapper, inner: schemaForEditableFields(schema || node.inner, retained, path) };
+    }
+    if (node.kind === 'object') {
+      const properties = Object.fromEntries(Object.entries(node.properties || {}).map(([key, child]) =>
+        [key, schemaForEditableFields(child, retained, path ? path + '.' + key : key)]));
+      return { ...node, properties, required: node.required || [] };
+    }
+    if (node.kind === 'union') {
+      return { ...node, variants: (node.variants || node.schemas).map((child) => schemaForEditableFields(child, retained, path)) };
+    }
+    return node;
+  }
   function anyValiPath(path) {
     return path.map((part, index) => typeof part === 'number' ? '[' + part + ']' : index ? '.' + part : String(part)).join('');
   }
   function anyValiSlot(form, path) {
     return Array.from(form.querySelectorAll('[data-anyvali-error-for]')).find((slot) => slot.dataset.anyvaliErrorFor === path);
+  }
+  function isRetainedSecret(field) {
+    return field.dataset.secretSet === 'true' && field.readOnly;
   }
   function applyAnyValiBindings(form) {
     const item = vaultPluginCatalog[activeCatalogId(form)];
@@ -2694,43 +2731,26 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     form.dataset.anyvaliPrefix ||= 'vault-config-' + (++anyValiFormSequence);
     if (!form.dataset.anyvaliEvents) {
       form.dataset.anyvaliEvents = 'true';
-      form.addEventListener('invalid', (event) => {
-        const field = event.target;
-        if (!field?.dataset?.anyvaliPath) return;
-        field.setAttribute('aria-invalid', 'true');
-        field.setAttribute('data-anyvali-invalid', 'true');
-        const slot = anyValiSlot(form, field.dataset.anyvaliPath);
-        if (slot) {
-          slot.textContent = field.validationMessage || 'Invalid value';
-          slot.hidden = false;
-        }
-      }, true);
       form.addEventListener('input', (event) => {
         const field = event.target;
-        if (!field?.dataset?.anyvaliPath) return;
-        field.setCustomValidity('');
-        field.removeAttribute('aria-invalid');
-        field.removeAttribute('data-anyvali-invalid');
-        const slot = anyValiSlot(form, field.dataset.anyvaliPath);
-        if (slot) {
-          slot.textContent = '';
-          slot.hidden = true;
-        }
+        if (field.hasAttribute('data-anyvali-invalid')) clearFieldError(form, field);
       });
     }
-    const bindings = anyValiForms.createFormBindings({ schema: item.schema, errorIdPrefix: form.dataset.anyvaliPrefix });
+    const bindings = anyValiForms.createFormBindings({ schema: browserSchema(item.schema), errorIdPrefix: form.dataset.anyvaliPrefix });
     form.querySelectorAll('[data-config-path]').forEach((field) => {
       const path = field.dataset.configPath;
-      if (!path) return;
+      if (!path || isRetainedSecret(field)) return;
       const attrs = bindings.field(path);
+      const applied = [];
       for (const [name, value] of Object.entries(attrs)) {
         // The renderer accounts for defaults; portable required lists include defaulted fields.
         if (name === 'name' || name === 'required' || value === undefined || value === null || field.hasAttribute(name)) continue;
-        if (typeof value === 'boolean') {
-          if (value) field.setAttribute(name, '');
-        } else {
-          field.setAttribute(name, String(value));
-        }
+        if (value === false) continue;
+        field.setAttribute(name, value === true ? '' : String(value));
+        applied.push(name);
+      }
+      if (field.dataset.secretSet === 'true' && applied.length) {
+        sensitiveBindingAttrs.set(field, [...(sensitiveBindingAttrs.get(field) || []), ...applied]);
       }
       if (anyValiSlot(form, field.dataset.anyvaliPath || path)) return;
       const slot = document.createElement('span');
@@ -2740,9 +2760,17 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
       field.insertAdjacentElement('afterend', slot);
     });
   }
+  function clearFieldError(form, field) {
+    field.removeAttribute('aria-invalid');
+    field.removeAttribute('data-anyvali-invalid');
+    const slot = anyValiSlot(form, field.dataset.anyvaliPath || field.dataset.configPath);
+    if (slot) {
+      slot.textContent = '';
+      slot.hidden = true;
+    }
+  }
   function clearAnyValiErrors(form) {
     form.querySelectorAll('[data-anyvali-invalid]').forEach((field) => {
-      field.setCustomValidity('');
       field.removeAttribute('aria-invalid');
       field.removeAttribute('data-anyvali-invalid');
     });
@@ -2753,26 +2781,24 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
   }
   function fieldForAnyValiIssue(form, issue) {
     const path = anyValiPath(issue.path || []);
-    const exact = Array.from(form.querySelectorAll('[data-config-path]')).find((field) => field.dataset.configPath === path);
+    const fields = Array.from(form.querySelectorAll('[data-config-path]')).filter((field) => !field.disabled && !isRetainedSecret(field));
+    const exact = fields.find((field) => field.dataset.configPath === path);
     if (exact) return exact;
+    const jsonField = fields.find((field) => field.dataset.kind === 'json' &&
+      (path.startsWith(field.dataset.configPath + '.') || path.startsWith(field.dataset.configPath + '[')));
+    if (jsonField) return jsonField;
     const group = Array.from(form.querySelectorAll('[data-array-path],[data-record-path],[data-tuple-path]')).find((item) => {
       const groupPath = item.dataset.arrayPath || item.dataset.recordPath || item.dataset.tuplePath;
       return path === groupPath || path.startsWith(groupPath + '.') || path.startsWith(groupPath + '[');
     });
     return group?.querySelector('input:not(:disabled),select:not(:disabled),textarea:not(:disabled)') || null;
   }
-  function storedSensitiveIssue(form, issue) {
-    const path = anyValiPath(issue.path || []);
-    return Array.from(form.querySelectorAll('[data-sensitive="true"][data-secret-set="true"]'))
-      .some((field) => field.disabled && field.dataset.configPath === path);
-  }
   function showAnyValiIssues(form, issues) {
     let first;
     for (const issue of issues) {
-      const field = fieldForAnyValiIssue(form, issue);
-      if (!field || field.disabled) continue;
+      const field = issue.field || fieldForAnyValiIssue(form, issue);
+      if (!field) continue;
       first ||= field;
-      field.setCustomValidity(issue.message || 'Invalid value');
       field.setAttribute('aria-invalid', 'true');
       field.setAttribute('data-anyvali-invalid', 'true');
       const path = field.dataset.anyvaliPath || field.dataset.configPath || anyValiPath(issue.path || []);
@@ -2784,7 +2810,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     }
     const status = form.querySelector('.status');
     if (status) showVaultError(status, { issues }, 'Config validation failed');
-    first?.reportValidity();
+    first?.focus({ preventScroll: true });
   }
   window.validateVaultConfig = async (form) => {
     if (!form.matches('[data-config-form]')) return true;
@@ -2796,14 +2822,36 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     }
     applyAnyValiBindings(form);
     clearAnyValiErrors(form);
-    const schema = anyValiSchemas.get(activeCatalogId(form));
-    if (!schema) return true;
-    const result = schema.safeParse(readConfigForm(form));
-    if (result.success) return true;
-    const issues = result.issues.filter((issue) => !storedSensitiveIssue(form, issue));
-    if (!issues.length) return true;
-    showAnyValiIssues(form, issues);
-    return false;
+    const issues = Array.from(form.elements).filter((field) => field.willValidate && !field.validity.valid)
+      .map((field) => ({ field, path: [field.dataset.configPath || field.name || 'Field'], message: field.validationMessage }));
+    const config = issues.length ? null : readConfigForm(form, issues);
+    if (!issues.length) {
+      const id = activeCatalogId(form);
+      const doc = vaultPluginCatalog[id]?.schema;
+      if (doc && !form.hasAttribute('data-inherited-override-form')) {
+        const schemaDoc = browserSchema(doc);
+        const retained = retainedSecretPaths(form);
+        let schema;
+        let validationConfig = config;
+        if (retained.size) {
+          schema = importAnyValiSchema({ ...schemaDoc, root: schemaForEditableFields(schemaDoc.root, retained) });
+          // Represent presence for required fields and union variants. Vault restores the actual values on save.
+          validationConfig = structuredClone(config);
+          for (const path of retained) setPath(validationConfig, path, null);
+        } else {
+          if (!anyValiSchemas.has(id)) anyValiSchemas.set(id, importAnyValiSchema(schemaDoc));
+          schema = anyValiSchemas.get(id);
+        }
+        const result = schema.safeParse(validationConfig);
+        if (!result.success) issues.push(...result.issues);
+      }
+    }
+    if (issues.length) {
+      showAnyValiIssues(form, issues);
+      return false;
+    }
+    prepareConfigSubmission(form, config);
+    return true;
   };
   function setPath(target, path, value) {
     const parts = path.split('.');
@@ -2815,7 +2863,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     }
     current[parts[parts.length - 1]] = value;
   }
-  function readConfigForm(form) {
+  function readConfigForm(form, issues) {
     const config = {};
     form.querySelectorAll('[data-array-path]').forEach((group) => {
       if (!fieldEnabled(group)) return;
@@ -2847,24 +2895,27 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     form.querySelectorAll('[data-config-path]').forEach((field) => {
       if (!fieldEnabled(field)) return;
       if (field.closest('[data-array-path],[data-record-path],[data-tuple-path]')) return;
-      const value = parseFieldValue(field);
+      let value;
+      try {
+        value = parseFieldValue(field);
+      } catch {
+        issues.push({ field, path: [field.dataset.configPath], message: 'Enter valid JSON.' });
+        return;
+      }
       if (value !== undefined) setPath(config, field.dataset.configPath, value);
     });
     return config;
   }
-  function optionalEnabled(element) {
-    const group = element.closest('[data-optional-field]');
-    if (!group) return true;
-    return Boolean(group.querySelector('[data-optional-toggle]')?.checked);
+  function inHiddenConfigGroup(element) {
+    return element.closest('[data-optional-content][hidden],[data-override-content][hidden],[data-enabled-override-content][hidden],[data-union-variant][hidden]');
   }
   function fieldEnabled(element) {
-    if (element.closest('[data-union-variant][hidden]')) return false;
-    if (element.disabled) return false;
-    const overrideGroup = element.closest('[data-override-field]');
-    if (overrideGroup && element.closest('form[data-inherited-override-form]')) {
-      return Boolean(overrideGroup.querySelector('[data-override-toggle]')?.checked);
-    }
-    return optionalEnabled(element);
+    return !element.disabled && !isRetainedSecret(element) && !inHiddenConfigGroup(element);
+  }
+  function retainedSecretPaths(form) {
+    return new Set(Array.from(form.querySelectorAll('[data-secret-set="true"][readonly]'))
+      .filter((field) => !field.disabled && !inHiddenConfigGroup(field))
+      .map((field) => field.dataset.configPath));
   }
   function parseFieldValue(field) {
     if (field.disabled) return undefined;
@@ -2882,6 +2933,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   }
   const unwrapNode = ${unwrapSchema.toString()};
+  const renderSensitiveField = ${renderSensitiveField.toString()};
   function inputKind(node) {
     node = unwrapNode(node);
     if (!node) return 'string';
@@ -2916,7 +2968,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
   function optionalShellClient(key, path, control) {
     return '<div class="schema-optional" data-optional-field="' + escapeClient(path) + '">'
       + '<label class="schema-toggle"><input type="checkbox" data-optional-toggle>Enable ' + escapeClient(key) + '</label>'
-      + '<div data-optional-content>' + control + '</div></div>';
+      + '<div data-optional-content hidden>' + control + '</div></div>';
   }
   function requiredKeysClient(node, properties) {
     if (node && Array.isArray(node.required)) return node.required;
@@ -2942,7 +2994,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
       + primitiveInput(key === null ? 'data-array-item' : 'data-record-value', kind, value)
       + '<button type="button" class="secondary" data-remove-row>Remove</button></div>';
   }
-  function renderFields(properties, prefix, requiredKeys, hideLiteralFields, envOverridePaths) {
+  function renderFields(properties, prefix, requiredKeys, hideLiteralFields, envOverridePaths, storedPaths = new Set()) {
     const requiredSet = new Set(requiredKeys || []);
     envOverridePaths ||= [];
     return Object.entries(properties || {}).map(([key, rawNode]) => {
@@ -2955,10 +3007,10 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
       const help = sensitive ? '' : schemaHelpClient(rawNode, node, required);
       let control = '';
       if (sensitive) {
-        control = '<label>' + escapeClient(key) + '<input type="password" data-config-path="' + escapeClient(path) + '" data-kind="' + (node.kind === 'string' ? 'string' : 'json') + '" data-sensitive="true"' + (required ? ' required' : '') + '></label>';
+        control = renderSensitiveField(escapeClient, key, path, node.kind === 'string' ? 'string' : 'json', required, storedPaths.has(path));
         if (node.kind !== 'string') control += '<div class="schema-json-example"><span class="schema-help">Example JSON structure (includes optional fields). Replace placeholders and adjust values for your setup.</span><pre><code>' + escapeClient(JSON.stringify(schemaJsonExample(rawNode), null, 2)) + '</code></pre></div>';
       } else if (node.kind === 'object' && node.properties) {
-        control = '<fieldset class="schema-box" data-config-group="' + escapeClient(path) + '"><legend>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '</legend>' + help + renderFields(node.properties, path, requiredKeysClient(node, node.properties), hideLiteralFields, envOverridePaths) + '</fieldset>';
+        control = '<fieldset class="schema-box" data-config-group="' + escapeClient(path) + '"><legend>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '</legend>' + help + renderFields(node.properties, path, requiredKeysClient(node, node.properties), hideLiteralFields, envOverridePaths, storedPaths) + '</fieldset>';
       } else if (node.kind === 'bool' || node.kind === 'boolean') {
         control = '<label>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '<select data-config-path="' + escapeClient(path) + '" data-kind="bool"' + (required ? ' required' : '') + '><option value="true"' + (node.default === true ? ' selected' : '') + '>true</option><option value="false"' + (node.default === false ? ' selected' : '') + '>false</option></select>' + help + '</label>';
       } else if (node.kind === 'enum' && Array.isArray(node.values)) {
@@ -2977,7 +3029,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
         const items = Array.isArray(node.items) ? node.items : Array.isArray(node.elements) ? node.elements : [];
         control = '<fieldset class="schema-box" data-tuple-path="' + escapeClient(path) + '"><legend>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '</legend>' + help + items.map((item, index) => '<label>Item ' + (index + 1) + primitiveInput('data-tuple-index="' + index + '"', inputKind(item), '') + '</label>').join('') + '</fieldset>';
       } else if (node.kind === 'union' && Array.isArray(node.variants ?? node.schemas) && (node.variants ?? node.schemas)[0]) {
-        control = renderUnionClient(key, rawNode, node, path, required, help, envOverridePaths);
+        control = renderUnionClient(key, rawNode, node, path, required, help, envOverridePaths, storedPaths);
       } else {
         const kind = inputKind(node);
         control = '<label>' + fieldLabelClient(key, rawNode, node, required, overrideable) + primitiveInput('data-config-path="' + escapeClient(path) + '" ' + inputAttrsClient(node, required, kind), kind, node.default || '') + help + '</label>';
@@ -2995,13 +3047,13 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     }
     return 'Option ' + (index + 1);
   }
-  function renderUnionClient(key, rawNode, node, path, required, help, envOverridePaths) {
+  function renderUnionClient(key, rawNode, node, path, required, help, envOverridePaths, storedPaths) {
     const variants = (node.variants || node.schemas || []).map(unwrapNode).filter(Boolean);
     const options = variants.map((variant, index) => '<option value="' + index + '">' + escapeClient(unionVariantLabelClient(variant, index)) + '</option>').join('');
     const panels = variants.map((variant, index) => {
       const fields = variant.kind === 'object' && variant.properties
-        ? renderFields(variant.properties, path, requiredKeysClient(variant, variant.properties), true, envOverridePaths)
-        : renderFields({ [key]: variant }, '', [key], false, envOverridePaths);
+        ? renderFields(variant.properties, path, requiredKeysClient(variant, variant.properties), true, envOverridePaths, storedPaths)
+        : renderFields({ [key]: variant }, '', [key], false, envOverridePaths, storedPaths);
       return '<div class="schema-union-panel" data-union-variant="' + index + '"' + (index === 0 ? '' : ' hidden') + '>' + fields + '</div>';
     }).join('');
     return '<div class="schema-union" data-union-path="' + escapeClient(path) + '"><label>'
@@ -3019,11 +3071,13 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
   function getPath(source, path) {
     return path.split('.').reduce((current, part) => current && typeof current === 'object' ? current[part] : undefined, source);
   }
-  function setFieldsFromConfig(scope, config) {
+  function setFieldsFromConfig(scope, config, retained) {
     scope.querySelectorAll('[data-optional-field]').forEach((group) => {
-      const value = getPath(config, group.dataset.optionalField || '');
+      const path = group.dataset.optionalField;
       const toggle = group.querySelector('[data-optional-toggle]');
-      if (toggle && value !== undefined) toggle.checked = true;
+      if (toggle) {
+        toggle.checked = getPath(config, path) !== undefined || Array.from(retained).some((secret) => secret === path || secret.startsWith(path + '.'));
+      }
     });
     scope.querySelectorAll('[data-union-path]').forEach((group) => {
       const unionValue = getPath(config, group.dataset.unionPath || '');
@@ -3031,7 +3085,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
       const picker = group.querySelector('[data-union-picker]');
       if (!picker) return;
       for (const panel of group.querySelectorAll('[data-union-variant]')) {
-        const literalFields = Array.from(panel.querySelectorAll('input[readonly][data-config-path],input[type="hidden"][data-config-path]'));
+        const literalFields = Array.from(panel.querySelectorAll('input[readonly][data-config-path]:not([data-sensitive]),input[type="hidden"][data-config-path]'));
         const matches = literalFields.length > 0 && literalFields.every((field) => String(getPath(config, field.dataset.configPath || '')) === String(field.value));
         if (matches) {
           picker.value = panel.dataset.unionVariant || '0';
@@ -3042,7 +3096,12 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     scope.querySelectorAll('[data-config-path]').forEach((field) => {
       if (field.closest('[data-array-path],[data-record-path],[data-tuple-path]')) return;
       const value = getPath(config, field.dataset.configPath || '');
-      if (value !== undefined && value !== null) field.value = String(value);
+      if (value === undefined) return;
+      if (isRetainedSecret(field)) {
+        field.closest('[data-sensitive-field]').querySelector('[data-sensitive-replace]').checked = true;
+        syncSensitiveField(field, true);
+      }
+      field.value = field.dataset.kind === 'json' ? JSON.stringify(value) : String(value ?? '');
     });
   }
   function syncDynamicFields(scope) {
@@ -3050,7 +3109,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     scope.querySelectorAll('[data-union-path]').forEach(syncUnionGroup);
     scope.querySelectorAll('[data-override-field]').forEach(syncOverrideGroup);
   }
-  function renderCatalogFieldsInto(form, item, config) {
+  function renderCatalogFieldsInto(form, item, config, storedPaths, retained = new Set()) {
     if (!item || !form) return;
     form.dataset.validationCatalogId = item.id || '';
     form.elements.plugin.value = item.plugin || '';
@@ -3075,8 +3134,8 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     const fields = form.querySelector('[data-config-fields]');
     const root = schemaRoot(item.schema);
     if (!fields) return;
-    fields.innerHTML = root ? renderFields(root.properties, '', requiredKeysClient(root, root.properties), false, envPaths) : '<p class="muted">No config schema available for this plugin.</p>';
-    setFieldsFromConfig(fields, config || {});
+    fields.innerHTML = root ? renderFields(root.properties, '', requiredKeysClient(root, root.properties), false, envPaths, storedPaths) : '<p class="muted">No config schema available for this plugin.</p>';
+    setFieldsFromConfig(fields, config, retained);
     syncDynamicFields(fields);
     anyValiReady.then(() => applyAnyValiBindings(form));
   }
@@ -3109,41 +3168,55 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     form.dataset.validationCatalogId = form.dataset.currentCatalogId || '';
     const lock = form.querySelector('[data-version-lock]');
     if (!lock || !form.dataset.updateCatalogId) return;
+    const storedPaths = new Set(Array.from(form.querySelectorAll('[data-secret-set="true"]')).map((field) => field.dataset.configPath));
     lock.addEventListener('change', () => {
+      const issues = [];
+      const config = readConfigForm(form, issues);
+      if (issues.length) {
+        lock.checked = !lock.checked;
+        showAnyValiIssues(form, issues);
+        return;
+      }
       const item = vaultPluginCatalog[lock.checked ? form.dataset.currentCatalogId : form.dataset.updateCatalogId];
-      renderCatalogFieldsInto(form, item, readConfigForm(form));
+      renderCatalogFieldsInto(form, item, config, storedPaths, retainedSecretPaths(form));
       const note = form.querySelector('[data-version-update-note]');
       if (note) note.hidden = !lock.checked;
     });
   });
-  function syncOptionalGroup(group) {
-    const enabled = Boolean(group.querySelector('[data-optional-toggle]')?.checked);
-    group.querySelectorAll('[data-optional-content] input,[data-optional-content] select,[data-optional-content] textarea,[data-optional-content] button').forEach((field) => {
-      field.disabled = !enabled;
+  function syncGroupFields(group) {
+    group.querySelectorAll('input,select,textarea,button').forEach((field) => {
+      field.disabled = Boolean(inHiddenConfigGroup(field));
     });
   }
-  function syncOverrideGroup(group) {
-    const enabled = Boolean(group.querySelector('[data-override-toggle]')?.checked);
-    group.querySelectorAll('[data-override-content] input,[data-override-content] select,[data-override-content] textarea,[data-override-content] button').forEach((field) => {
-      field.disabled = !enabled;
-    });
-    group.querySelectorAll('[data-optional-field]').forEach(syncOptionalGroup);
-    group.querySelectorAll('[data-union-path]').forEach(syncUnionGroup);
+  function syncToggleGroup(group, name) {
+    const toggle = group.querySelector('[data-' + name + '-toggle]');
+    const content = group.querySelector(':scope > [data-' + name + '-content]');
+    content.hidden = !toggle.checked;
+    syncGroupFields(group);
   }
-  function syncEnabledOverrideGroup(group) {
-    const enabled = Boolean(group.querySelector('[data-enabled-override-toggle]')?.checked);
-    group.querySelectorAll('select[name="enabled"]').forEach((field) => {
-      field.disabled = !enabled;
-    });
+  function syncOptionalGroup(group) { syncToggleGroup(group, 'optional'); }
+  function syncOverrideGroup(group) { syncToggleGroup(group, 'override'); }
+  function syncEnabledOverrideGroup(group) { syncToggleGroup(group, 'enabled-override'); }
+  function syncSensitiveField(field, replace) {
+    field.readOnly = !replace;
+    field.required = replace && field.dataset.sensitiveRequired === 'true';
+    field.placeholder = replace ? '' : '(encrypted value set)';
+    if (replace) return;
+    field.value = '';
+    clearFieldError(field.form, field);
+    for (const attr of sensitiveBindingAttrs.get(field) || []) field.removeAttribute(attr);
+    sensitiveBindingAttrs.delete(field);
   }
   document.addEventListener('change', (event) => {
     const sensitiveReplace = event.target.closest('[data-sensitive-replace]');
     if (sensitiveReplace) {
       const field = sensitiveReplace.closest('[data-sensitive-field]')?.querySelector('[data-sensitive="true"]');
       if (field) {
-        field.disabled = !sensitiveReplace.checked;
-        if (!sensitiveReplace.checked) field.value = '';
-        if (sensitiveReplace.checked) field.focus();
+        syncSensitiveField(field, sensitiveReplace.checked);
+        if (sensitiveReplace.checked) {
+          applyAnyValiBindings(field.form);
+          field.focus();
+        }
       }
     }
     const toggle = event.target.closest('[data-optional-toggle]');
@@ -3153,44 +3226,32 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     const enabledOverrideToggle = event.target.closest('[data-enabled-override-toggle]');
     if (enabledOverrideToggle) syncEnabledOverrideGroup(enabledOverrideToggle.closest('[data-enabled-override]'));
     const unionPicker = event.target.closest('[data-union-picker]');
-    if (unionPicker) {
-      const unionGroup = unionPicker.closest('[data-union-path]');
-      syncUnionGroup(unionGroup);
-      const overrideGroup = unionGroup?.closest('[data-override-field]');
-      if (overrideGroup) syncOverrideGroup(overrideGroup);
-    }
+    if (unionPicker) syncUnionGroup(unionPicker.closest('[data-union-path]'));
   });
   function syncUnionGroup(group) {
     if (!group) return;
     const selected = group.querySelector('[data-union-picker]')?.value || '0';
-    group.querySelectorAll('[data-union-variant]').forEach((panel) => {
-      const active = panel.dataset.unionVariant === selected;
-      panel.hidden = !active;
-      panel.querySelectorAll('input,select,textarea,button').forEach((field) => {
-        field.disabled = !active;
-      });
+    group.querySelectorAll(':scope > [data-union-variant]').forEach((panel) => {
+      panel.hidden = panel.dataset.unionVariant !== selected;
     });
+    syncGroupFields(group);
   }
-  document.querySelectorAll('[data-union-path]').forEach(syncUnionGroup);
-  document.querySelectorAll('[data-optional-field]').forEach(syncOptionalGroup);
-  document.querySelectorAll('[data-override-field]').forEach(syncOverrideGroup);
+  syncDynamicFields(document);
   document.querySelectorAll('[data-enabled-override]').forEach(syncEnabledOverrideGroup);
-  document.querySelectorAll('form[data-config-form]').forEach((form) => {
-    form.addEventListener('submit', () => {
-      const lock = form.querySelector('[data-version-lock]');
-      if (lock && !lock.checked && form.elements.version) form.elements.version.value = '';
-      if (form.elements.config) form.elements.config.value = JSON.stringify(readConfigForm(form));
-      if (form.elements.sensitiveClearPaths) {
-        form.elements.sensitiveClearPaths.value = JSON.stringify(Array.from(form.querySelectorAll('[data-sensitive="true"][data-secret-set="true"]'))
-          .filter((field) => !optionalEnabled(field))
-          .map((field) => field.dataset.configPath)
-          .filter(Boolean));
-      }
-      if (form.elements.overridePaths) {
-        form.elements.overridePaths.value = JSON.stringify(Array.from(form.querySelectorAll('[data-override-toggle]:checked')).map((toggle) => toggle.dataset.overridePath).filter(Boolean));
-      }
-    }, { capture: true });
-  });
+  document.querySelectorAll('form[data-config-form]').forEach((form) => { form.noValidate = true; });
+  function prepareConfigSubmission(form, config) {
+    const lock = form.querySelector('[data-version-lock]');
+    if (lock && !lock.checked && form.elements.version) form.elements.version.value = '';
+    if (form.elements.config) form.elements.config.value = JSON.stringify(config);
+    if (form.elements.sensitiveClearPaths) {
+      form.elements.sensitiveClearPaths.value = JSON.stringify(Array.from(form.querySelectorAll('[data-secret-set="true"]'))
+        .filter((field) => field.closest('[data-optional-content][hidden]') && !field.closest('[data-union-variant][hidden]'))
+        .map((field) => field.dataset.configPath));
+    }
+    if (form.elements.overridePaths) {
+      form.elements.overridePaths.value = JSON.stringify(Array.from(form.querySelectorAll('[data-override-toggle]:checked')).map((toggle) => toggle.dataset.overridePath).filter(Boolean));
+    }
+  }
   (${initConfigExplorer.toString()})();
   </script>`;
 }

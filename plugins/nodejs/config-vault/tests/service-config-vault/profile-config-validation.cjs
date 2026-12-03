@@ -26,6 +26,14 @@ module.exports = async ({ pluginRoot }) => {
           mode: { kind: 'enum', values: ['dev', 'prod'], default: 'dev' },
           password: { kind: 'optional', schema: { kind: 'nullable', metadata: { sensitive: true, writeonly: true }, schema: { kind: 'string' } } },
           credentials: { kind: 'optional', schema: { kind: 'record', values: { kind: 'string', metadata: { sensitive: true } } } },
+          appsOAuth: { kind: 'optional', inner: {
+            kind: 'object',
+            properties: {
+              databaseUrl: { kind: 'string', pattern: '^postgresql://', metadata: { sensitive: true } },
+              trustProxy: { kind: 'bool' },
+            },
+            required: ['databaseUrl', 'trustProxy'],
+          } },
         },
       },
     },
@@ -189,6 +197,23 @@ module.exports = async ({ pluginRoot }) => {
     version: '1.0.0', enabled: true, config: { port: 3210, enabled: false, mode: 'prod' }, sensitiveClearPaths: ['password'],
   });
   assert.equal(decryptDraft('profile-1').default.services.api.config.password, undefined);
+
+  const oauthEntry = {
+    profileId: 'profile-1', section: 'services', name: 'oauth', plugin: 'service-api', packageName: '@bsb/service-api',
+    version: '1.0.0', enabled: true,
+  };
+  await vault.upsertProfilePlugin('user-1', {
+    ...oauthEntry, config: { appsOAuth: { databaseUrl: 'postgresql://stored', trustProxy: false } },
+  });
+  await vault.upsertProfilePlugin('user-1', {
+    ...oauthEntry, config: { appsOAuth: { trustProxy: true } },
+  });
+  await assert.rejects(() => vault.upsertProfilePlugin('user-1', {
+    ...oauthEntry, config: { appsOAuth: { databaseUrl: '', trustProxy: false } },
+  }), /databaseUrl/);
+  assert.deepEqual(decryptDraft('profile-1').default.services.oauth.config.appsOAuth, {
+    databaseUrl: 'postgresql://stored', trustProxy: true,
+  });
 
   await vault.upsertProfilePlugin('user-1', {
     profileId: 'profile-1',
