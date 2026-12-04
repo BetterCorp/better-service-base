@@ -52,7 +52,7 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "rimraf": "^6.1.4",
-    "tsx": "^4.22.4",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   },
   "bsb": {
