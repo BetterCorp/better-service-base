@@ -109,7 +109,7 @@
     "uuid": "^14.0.1",
     "yaml": "^2.8.2",
     "safe-regex2": "^5.1.0",
-    "typescript": "^6.0.3"
+    "typescript": "^7.0.2"
   },
   "homepage": "https://bsbcode.dev/"
 }

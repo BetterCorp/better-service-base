@@ -38,9 +38,9 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
+    "@bsb/base": "^9.1.11",
     "anyvali": "^1.1.7",
-    "rotating-file-stream": "^3.2.0",
-    "@bsb/base": "^9.1.11"
+    "rotating-file-stream": "^3.2.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

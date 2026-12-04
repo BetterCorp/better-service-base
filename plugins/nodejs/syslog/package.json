@@ -39,10 +39,10 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
+    "@bsb/base": "^9.1.11",
     "anyvali": "^1.1.7",
     "syslog-client": "^1.1.1",
-    "syslog-server": "^1.0.1",
-    "@bsb/base": "^9.1.11"
+    "syslog-server": "^1.0.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

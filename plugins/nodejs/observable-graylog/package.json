@@ -38,8 +38,8 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "anyvali": "^1.1.7",
-    "@bsb/base": "^9.1.11"
+    "@bsb/base": "^9.1.11",
+    "anyvali": "^1.1.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

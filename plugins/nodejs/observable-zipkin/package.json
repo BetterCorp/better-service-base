@@ -29,13 +29,13 @@
     "url": "https://bettercorp.dev/"
   },
   "dependencies": {
+    "@bsb/base": "^9.1.11",
     "@opentelemetry/api": "^1.9.0",
     "@opentelemetry/exporter-zipkin": "^2.8.0",
     "@opentelemetry/resources": "^2.8.0",
     "@opentelemetry/sdk-trace-base": "^2.8.0",
     "@opentelemetry/semantic-conventions": "^1.45.0",
-    "anyvali": "^1.1.7",
-    "@bsb/base": "^9.1.11"
+    "anyvali": "^1.1.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

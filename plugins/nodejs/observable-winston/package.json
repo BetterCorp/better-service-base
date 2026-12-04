@@ -37,10 +37,10 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
+    "@bsb/base": "^9.1.11",
     "anyvali": "^1.1.7",
     "winston": "^3.17.0",
-    "winston-daily-rotate-file": "^5.0.0",
-    "@bsb/base": "^9.1.11"
+    "winston-daily-rotate-file": "^5.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

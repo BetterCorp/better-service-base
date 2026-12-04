@@ -42,10 +42,10 @@
     "testDev": "cross-env TS_NODE_PROJECT=tsconfig.test.json NODE_OPTIONS= mocha"
   },
   "dependencies": {
+    "@bsb/base": "^9.1.11",
     "amqp-connection-manager": "^5.0.0",
     "amqplib": "^2.4.0",
-    "anyvali": "^1.1.7",
-    "@bsb/base": "^9.1.11"
+    "anyvali": "^1.1.7"
   },
   "devDependencies": {
     "@types/amqplib": "^0.10.4",
