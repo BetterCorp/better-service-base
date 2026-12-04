@@ -19,5 +19,8 @@
     "ws:build:base": "npm run tsc --workspace nodejs",
     "ws:build:registry": "npm run build --workspace plugins/nodejs/bsb-registry",
     "ws:build:tests": "npm run build --workspace tests/nodejs"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.0"
   }
 }
