@@ -3,9 +3,18 @@ set -euo pipefail
 
 package="$1"
 version="$2"
-tarball="https://registry.npmjs.org/$package/-/${package##*/}-$version.tgz"
+deadline=$((SECONDS + 300))
 
 # npm can serve package metadata before the corresponding tarball is downloadable.
-curl --fail --location --head --silent --show-error --output /dev/null \
-  --retry 30 --retry-all-errors --retry-delay 10 --retry-max-time 300 --max-time 10 \
-  "$tarball"
+while (( SECONDS < deadline )); do
+  if tarball=$(npm view "$package@$version" dist.tarball --registry=https://registry.npmjs.org \
+    --prefer-online --fetch-retries=0 --fetch-timeout=10000 2>/dev/null) &&
+    [[ -n "$tarball" ]] &&
+    curl --fail --location --head --silent --show-error --output /dev/null --max-time 10 "$tarball"; then
+    exit 0
+  fi
+  sleep 10
+done
+
+printf 'npm tarball for %s@%s did not become available within five minutes\n' "$package" "$version" >&2
+exit 1
