@@ -44,6 +44,7 @@ COPY package.json package-lock.json ./
 COPY nodejs/ ./nodejs/
 COPY plugins/nodejs/ ./plugins/nodejs/
 COPY docs/package.json ./docs/package.json
+COPY docs/public/assets/images/bsb-logo.png ./docs/public/assets/images/bsb-logo.png
 COPY tests/nodejs/package.json ./tests/nodejs/package.json
 RUN npm ci --workspace nodejs --include-workspace-root=false
 

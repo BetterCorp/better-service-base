@@ -236,6 +236,10 @@ async function main() {
 
   // Generate root bsb-plugin.json manifest for registry publish workflow
   if (generatedPluginMetadata.length > 0) {
+    fs.copyFileSync(
+      path.resolve(projectRoot, '../docs/public/assets/images/bsb-logo.png'),
+      path.join(libDir, 'bsb-logo.png'),
+    );
     const rootPluginJson = {
       nodejs: buildRootManifestEntries(generatedPluginMetadata, packageJson),
     };

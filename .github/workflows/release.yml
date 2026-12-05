@@ -124,6 +124,11 @@ jobs:
             npm publish --tag ${{ needs.prepare.outputs.npm-tag }} --access public --provenance
           fi
 
+      - name: Wait for the base package tarball
+        env:
+          BSB_VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash .github/scripts/wait-for-npm-package.sh @bsb/base "$BSB_VERSION"
+
   nodejs-tests:
     name: Node.js Tests Package
     needs: [nodejs, prepare]
@@ -346,6 +351,12 @@ jobs:
           else
             npm publish --workspace "${{ matrix.workspace }}" --tag "${{ needs.prepare.outputs.npm-tag }}" --access public --provenance
           fi
+
+      - name: Wait for the plugin tarball
+        env:
+          PACKAGE_NAME: ${{ matrix.name }}
+          BSB_VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash .github/scripts/wait-for-npm-package.sh "$PACKAGE_NAME" "$BSB_VERSION"
 
       - name: Publish plugin to BSB registry
         continue-on-error: true

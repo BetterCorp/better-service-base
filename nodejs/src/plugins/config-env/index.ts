@@ -34,7 +34,7 @@ export const Config = createConfigSchema(
   {
     name: "config-env",
     description: "Environment JSON configuration plugin for BSB profile and plugin resolution",
-    image: "../docs/public/assets/images/bsb-logo.png",
+    image: "./lib/bsb-logo.png",
     tags: ["core", "config", "env"],
     documentation: [
       "./docs/core-plugins/config-env.md",

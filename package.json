@@ -19,5 +19,14 @@
     "ws:build:base": "npm run tsc --workspace nodejs",
     "ws:build:registry": "npm run build --workspace plugins/nodejs/bsb-registry",
     "ws:build:tests": "npm run build --workspace tests/nodejs"
+  },
+  "overrides": {
+    "glob@13": "14.0.7",
+    "mocha": {
+      "minimatch": "11.0.10"
+    },
+    "test-exclude": {
+      "minimatch": "11.0.10"
+    }
   }
 }

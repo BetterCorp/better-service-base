@@ -51,7 +51,7 @@ export const Config = createConfigSchema(
   {
     name: "config-default",
     description: "Default configuration plugin for profile and plugin resolution",
-    image: "../docs/public/assets/images/bsb-logo.png",
+    image: "./lib/bsb-logo.png",
     tags: ["core", "config", "default"],
     documentation: [
       "./docs/core-plugins/config-default.md",
