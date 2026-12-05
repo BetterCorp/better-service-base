@@ -41,10 +41,10 @@
     "@fastify/cors": "^11.2.0",
     "@fastify/multipart": "^10.1.8",
     "@fastify/rate-limit": "^11.2.0",
-    "@fastify/static": "^10.1.10",
+    "@fastify/static": "^10.1.12",
     "@fastify/view": "^12.0.0",
-    "anyvali": "^1.1.7",
-    "fastify": "^5.12.3",
+    "anyvali": "^1.2.0",
+    "fastify": "^5.12.8",
     "handlebars": "^4.7.8",
     "marked": "^18.0.12",
     "sql.js": "^1.12.0"
