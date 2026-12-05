@@ -18,4 +18,6 @@ Verification gates:
 
 Local verification covers Go/Rust runtime and generated-client compilation, seven native examples each, Rust crate packaging and linked-host export, non-root Go/Rust containers with CA roots, and .NET NuGet tool installation with external plugin loading. Review regressions cover TLS cache fail-closed behavior, event filters and fallback, compact Registry discovery, prerelease versions, language isolation, precise unsigned wire values, allowlisted overrides and collision-safe client installation.
 
-Remote CI passed at 017b1b9; the final Go/Rust changes require another remote CI run after pushing. 1Password signing recovered on September 6. AnyVali npm/NuGet/Python/Rust SDKs now target 1.1.5; Go uses v0.0.0-20260907212015-f98fa58c697c. AnyVali C# 1.1.5 supports the full uint64 range, and BSB preserves UInt64 wire values exactly. Rust release artifacts/images are configured, but crates.io publishing is not.
+Remote CI passed at 017b1b9; the final Go/Rust changes require another remote CI run after pushing. 1Password signing recovered on September 6. Rust release artifacts/images are configured, but crates.io publishing is not.
+
+The current runtime dependency versions are recorded in the package manifests and [Go module](../go.mod). AnyVali C# supports the full uint64 range, and BSB preserves UInt64 wire values exactly.

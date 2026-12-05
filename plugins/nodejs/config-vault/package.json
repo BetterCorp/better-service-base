@@ -38,8 +38,8 @@
     "url": "https://bettercorp.dev/"
   },
   "dependencies": {
-    "@simplewebauthn/server": "^14.0.2",
-    "anyvali": "^1.1.7",
+    "@simplewebauthn/server": "^14.1.0",
+    "anyvali": "^1.2.0",
     "h3": "^1.15.4",
     "pg": "^8.23.0",
     "@bsb/base": "^9.7.0"
