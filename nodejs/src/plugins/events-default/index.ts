@@ -40,7 +40,7 @@ export const Config = createConfigSchema(
   {
     name: "events-default",
     description: "Default in-process events plugin for BSB event routing",
-    image: "../docs/public/assets/images/bsb-logo.png",
+    image: "./lib/bsb-logo.png",
     tags: ["core", "events", "default"],
     documentation: [
       "./docs/core-plugins/events-default.md",

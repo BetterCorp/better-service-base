@@ -48,6 +48,7 @@
     "generate-client-types": "node --import tsx src/scripts/generate-client-types.ts",
     "generate-plugin-json": "node --import tsx src/scripts/generate-plugin-json.ts",
     "list-plugin-search-paths": "node lib/scripts/list-plugin-search-paths.js",
+    "prepublish:client": "node -e \"require('node:fs').copyFileSync('../docs/public/assets/images/bsb-logo.png', 'lib/bsb-logo.png')\"",
     "publish:client": "node lib/cli.js client publish",
     "lint": "eslint src/ --ext .js,.jsx,.ts,.tsx",
     "test": "cross-env NODE_OPTIONS= mocha --import=tsx --reporter json --reporter-options output=junit.json",

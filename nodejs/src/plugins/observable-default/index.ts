@@ -71,7 +71,7 @@ export const Config = createConfigSchema(
   {
     name: "observable-default",
     description: "Default console observable plugin for logging output",
-    image: "../docs/public/assets/images/bsb-logo.png",
+    image: "./lib/bsb-logo.png",
     tags: ["core", "observable", "default", "console"],
     documentation: [
       "./docs/core-plugins/observable-default.md",
