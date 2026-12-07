@@ -991,10 +991,10 @@ function html(title: string, body: string, active: NavItem, authenticated: boole
     .muted{color:var(--muted)}.danger{color:var(--danger)}.ok{color:var(--ok)}
     .auth{max-width:480px;margin:32px auto}.stack{display:flex;flex-direction:column;gap:12px}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
     .status{margin-top:12px;color:var(--muted);font-size:14px}.validation-errors{display:block;margin-top:6px}.validation-errors span{display:list-item;margin-left:20px;padding:2px 0}.code{word-break:break-all;background:#f2f4f7;border:1px solid var(--line);border-radius:6px;padding:10px}
-    .schema-box{border:1px solid var(--line);border-radius:6px;margin:12px 0;padding:10px}.schema-box legend{font-weight:750;color:#344054}
+    .schema-box{min-width:0;border:1px solid var(--line);border-radius:6px;margin:12px 0;padding:10px}.schema-box legend{font-weight:750;color:#344054}
     .schema-help{display:block;color:var(--muted);font-size:12px;font-weight:500;margin:-6px 0 10px}.schema-help.danger{color:var(--danger)}.schema-meta{color:var(--muted);font-size:12px;font-weight:500}.schema-meta.overrideable{display:inline-block;border:1px solid #fedf89;border-radius:999px;background:#fffaeb;color:#b54708;padding:1px 6px}
     .schema-optional,.schema-override{border-left:3px solid #d0d5dd;margin:12px 0;padding-left:10px}.schema-override{border-left-color:#84c5a8}.schema-toggle{display:flex;gap:8px;align-items:center;margin:0 0 8px}.schema-toggle input{width:auto;margin:0}
-    .schema-repeat{border:1px solid #edf0f5;border-radius:6px;margin:12px 0;padding:10px;background:#fbfcfe}.repeat-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:start}.schema-repeat[data-array-path] .repeat-row{grid-template-columns:minmax(0,1fr) auto}
+    .schema-repeat{min-width:0;border:1px solid #edf0f5;border-radius:6px;margin:12px 0;padding:10px;background:#fbfcfe}.repeat-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:start}.repeat-row:where([data-array-row]){grid-template-columns:minmax(0,1fr) auto}
     .schema-json-example pre{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border:1px solid var(--line);border-radius:6px;background:#f9fafb;font-size:12px}
     .schema-union{border:1px solid var(--line);border-radius:6px;margin:12px 0;padding:10px;background:#fbfcfe}.schema-union-panel[hidden]{display:none}
     details.plugin-card{border:1px solid var(--line);border-radius:6px;margin:10px 0;background:#fff}details.plugin-card>summary{display:flex;justify-content:space-between;gap:12px;align-items:center;cursor:pointer;padding:12px 14px;font-weight:750;color:#344054}.plugin-card-body{border-top:1px solid var(--line);padding:14px}.chip{display:inline-flex;align-items:center;border:1px solid #d0d5dd;border-radius:999px;padding:2px 8px;font-size:12px;font-weight:650;color:#344054;background:#f9fafb}
@@ -2238,187 +2238,268 @@ type RenderSchemaOptions = {
   overrideMode?: boolean;
   overrideConfig?: Record<string, unknown>;
   envOverridePaths?: Set<string>;
+  storedPaths?: Set<string>;
+  retainedPaths?: Set<string>;
 };
 
 function renderSchemaFields(schema: Record<string, unknown> | null | undefined, config: Record<string, unknown>, options: RenderSchemaOptions = {}): string {
-  const root = objectField(objectField(schema)?.root);
-  if (!root || root.kind !== 'object' || !objectField(root.properties)) {
-    return '<p class="muted">No config schema available for this plugin.</p>';
-  }
-  if (isSensitiveSchema(root)) return '<p class="muted">This entire config is write-only. Replace it through the Vault API.</p>';
-  return renderProperties(root.properties as Record<string, unknown>, config, '', requiredSet(root), false, {
-    ...options,
-    envOverridePaths: new Set(envOverridePathsFromSchema(schema)),
-  });
+  return renderConfigFields(schema, config, { ...options, envOverridePaths: new Set(envOverridePathsFromSchema(schema)) });
 }
 
-function renderProperties(
-  properties: Record<string, unknown>,
-  config: Record<string, unknown>,
-  prefix: string,
-  required: Set<string>,
-  hideLiteralFields = false,
-  options: RenderSchemaOptions = {},
-): string {
-  return Object.entries(properties).map(([key, schema]) => {
-    const path = prefix ? `${prefix}.${key}` : key;
-    const value = prefix ? objectField(config)?.[key] : valueAtPath(config, path);
-    return renderSchemaControl(key, objectField(schema), path, value, required.has(key), hideLiteralFields, options);
-  }).join('');
-}
+const renderConfigFields = createSchemaRenderer(escapeHtml, objectField, unwrapSchema, isSensitiveSchema, schemaJsonExample, valueAtPath);
 
-function renderSchemaControl(
-  key: string,
-  rawNode: Record<string, unknown> | null,
-  path: string,
-  rawValue: unknown,
-  required: boolean,
-  hideLiteralField = false,
-  options: RenderSchemaOptions = {},
-): string {
-  const node = unwrapSchema(rawNode);
-  if (!node) return '';
-  required = required && rawNode?.kind !== 'optional' && !Object.hasOwn(node, 'default');
-  const value = rawValue ?? node.default ?? '';
-  const sensitive = isSensitiveSchema(rawNode);
-  const help = sensitive ? '' : schemaHelp(rawNode, node, required);
-  let control = '';
-  if (sensitive) {
-    control = renderSensitiveField(escapeHtml, key, path, node.kind === 'string' ? 'string' : 'json', required, rawValue !== undefined);
-    if (node.kind !== 'string') control += `<div class="schema-json-example"><span class="schema-help">Example JSON structure (includes optional fields). Replace placeholders and adjust values for your setup.</span><pre><code>${escapeHtml(JSON.stringify(schemaJsonExample(rawNode), null, 2))}</code></pre></div>`;
-  } else if (node.kind === 'object' && objectField(node.properties)) {
-    control = `<fieldset class="schema-box" data-config-group="${escapeHtml(path)}"><legend>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}</legend>${help}${renderProperties(node.properties as Record<string, unknown>, isRecord(value) ? value : {}, path, requiredSet(node), false, options)}</fieldset>`;
-  } else if (node.kind === 'bool' || node.kind === 'boolean') {
-    control = `<label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}<select data-config-path="${escapeHtml(path)}" data-kind="bool" ${required ? 'required' : ''}><option value="true" ${value === true ? 'selected' : ''}>true</option><option value="false" ${value === false ? 'selected' : ''}>false</option></select>${help}</label>`;
-  } else if (node.kind === 'enum' && Array.isArray(node.values)) {
-    control = `<label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}<select data-config-path="${escapeHtml(path)}" data-kind="string" ${required ? 'required' : ''}>${node.values.map((item) => `<option value="${escapeHtml(String(item))}" ${String(value) === String(item) ? 'selected' : ''}>${escapeHtml(String(item))}</option>`).join('')}</select>${help}</label>`;
-  } else if (node.kind === 'literal') {
-    control = hideLiteralField
-      ? `<input type="hidden" data-config-path="${escapeHtml(path)}" data-kind="string" value="${escapeHtml(String(node.value ?? ''))}">`
-      : `<label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}<input data-config-path="${escapeHtml(path)}" data-kind="string" value="${escapeHtml(String(node.value ?? ''))}" readonly ${required ? 'required' : ''}>${help}</label>`;
-  } else if (node.kind === 'array') {
-    const itemNode = unwrapSchema(objectField(node.items) ?? objectField(node.item));
-    const kind = inputKind(itemNode);
-    const values = Array.isArray(value) ? value : [];
-    const rows = (values.length ? values : ['']).map((item) => `<div class="repeat-row"><input data-array-item data-kind="${escapeHtml(kind)}" ${kind === 'number' ? 'type="number"' : ''} value="${escapeHtml(String(item ?? ''))}"><button type="button" class="secondary" data-remove-row>Remove</button></div>`).join('');
-    control = `<div class="schema-repeat" data-array-path="${escapeHtml(path)}" data-item-kind="${escapeHtml(kind)}"><label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}</label>${help}<div data-repeat-rows>${rows}</div><button type="button" class="secondary" data-add-array-item>Add Item</button></div>`;
-  } else if (node.kind === 'record') {
-    const valueNode = unwrapSchema(objectField(node.valueSchema) ?? objectField(node.values) ?? objectField(node.value));
-    const kind = inputKind(valueNode);
-    const entries = isRecord(value) ? Object.entries(value) : [];
-    const rows = (entries.length ? entries : [['', '']]).map(([recordKey, recordValue]) => `<div class="repeat-row"><input data-record-key placeholder="Key" value="${escapeHtml(String(recordKey))}"><input data-record-value data-kind="${escapeHtml(kind)}" ${kind === 'number' ? 'type="number"' : ''} placeholder="Value" value="${escapeHtml(String(recordValue ?? ''))}"><button type="button" class="secondary" data-remove-row>Remove</button></div>`).join('');
-    control = `<div class="schema-repeat" data-record-path="${escapeHtml(path)}" data-value-kind="${escapeHtml(kind)}"><label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}</label>${help}<div data-repeat-rows>${rows}</div><button type="button" class="secondary" data-add-record-row>Add Entry</button></div>`;
-  } else if (node.kind === 'tuple') {
-    const items = (Array.isArray(node.items) ? node.items : Array.isArray(node.elements) ? node.elements : []).map((item) => objectField(item));
-    const values = Array.isArray(value) ? value : [];
-    control = `<fieldset class="schema-box" data-tuple-path="${escapeHtml(path)}"><legend>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}</legend>${help}${items.map((item, index) => {
-      const child = unwrapSchema(item);
-      const kind = inputKind(child);
-      return `<label>Item ${index + 1}<input data-tuple-index="${index}" data-kind="${escapeHtml(kind)}" ${kind === 'number' ? 'type="number"' : ''} value="${escapeHtml(String(values[index] ?? child?.default ?? ''))}"></label>`;
-    }).join('')}</fieldset>`;
-  } else if (node.kind === 'union' && Array.isArray(node.variants ?? node.schemas)) {
-    control = renderUnionControl(key, rawNode, node, path, value, required, help, options);
-  } else {
-    const kind = inputKind(node);
-    control = `<label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}<input data-config-path="${escapeHtml(path)}" data-kind="${escapeHtml(kind)}" ${inputAttrs(node, required, kind)} value="${escapeHtml(String(value ?? ''))}">${help}</label>`;
-  }
-  if (rawNode?.kind === 'optional') control = optionalShell(key, path, control, rawValue !== undefined);
-  if (options.overrideMode && node.kind !== 'object' && !(node.kind === 'literal' && hideLiteralField)) {
-    control = overrideShell(path, control, valueAtPath(options.overrideConfig ?? {}, path) !== undefined);
-  }
-  return control;
-}
-
-function renderSensitiveField(escape: (value: string) => string, key: string, path: string, kind: string, required: boolean, isSet: boolean): string {
-  const state = isSet ? 'readonly placeholder="(encrypted value set)"' : required ? 'required' : '';
-  return '<div class="schema-sensitive" data-sensitive-field="' + escape(path) + '"><label>' + escape(key)
-    + '<input type="password" data-config-path="' + escape(path) + '" data-kind="' + kind
-    + '" data-sensitive="true" data-secret-set="' + isSet + '" data-sensitive-required="' + required + '" ' + state + '>'
-    + (kind === 'json' ? '<span class="schema-help">Enter the complete value as JSON.</span>' : '') + '</label>'
-    + (isSet ? '<label class="schema-toggle"><input type="checkbox" data-sensitive-replace>Replace encrypted value</label>' : '') + '</div>';
-}
-
-function renderUnionControl(
-  key: string,
-  rawNode: Record<string, unknown> | null,
-  node: Record<string, unknown>,
-  path: string,
-  value: unknown,
-  required: boolean,
-  help: string,
-  options: RenderSchemaOptions = {},
-): string {
-  const variants = ((node.variants ?? node.schemas) as unknown[])
-    .map((variant) => unwrapSchema(objectField(variant)))
-    .filter((variant): variant is Record<string, unknown> => variant !== null);
-  if (variants.length === 0) return '';
-  const selectedIndex = selectUnionVariant(variants, value);
-  const optionHtml = variants.map((variant, index) => {
-    const label = unionVariantLabel(variant, index);
-    return `<option value="${index}" ${index === selectedIndex ? 'selected' : ''}>${escapeHtml(label)}</option>`;
-  }).join('');
-  const panels = variants.map((variant, index) => {
-    const variantValue = index === selectedIndex && isRecord(value) ? value : {};
-    const childOptions = { ...options, overrideMode: false };
-    const fields = variant.kind === 'object' && objectField(variant.properties)
-      ? renderProperties(variant.properties as Record<string, unknown>, variantValue, path, requiredSet(variant), true, childOptions)
-      : renderSchemaControl(key, variant, path, variantValue, required, false, childOptions);
-    return `<div class="schema-union-panel" data-union-variant="${index}" ${index === selectedIndex ? '' : 'hidden'}>${fields}</div>`;
-  }).join('');
-  return `<div class="schema-union" data-union-path="${escapeHtml(path)}">
-    <label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}<select data-union-picker ${required ? 'required' : ''}>${optionHtml}</select>${help}</label>
-    ${panels}
-  </div>`;
-}
-
-function selectUnionVariant(variants: Record<string, unknown>[], value: unknown): number {
-  if (!isRecord(value)) return 0;
-  const matched = variants.findIndex((variant) => {
-    if (variant.kind !== 'object' || !objectField(variant.properties)) return false;
-    return Object.values(variant.properties as Record<string, unknown>).some((raw) => {
-      const property = unwrapSchema(objectField(raw));
-      return property?.kind === 'literal' && Object.values(value).includes(property.value);
-    });
-  });
-  return matched >= 0 ? matched : 0;
-}
-
-function unionVariantLabel(variant: Record<string, unknown>, index: number): string {
-  if (variant.kind === 'object' && objectField(variant.properties)) {
-    for (const [name, raw] of Object.entries(variant.properties as Record<string, unknown>)) {
-      const property = unwrapSchema(objectField(raw));
-      if (property?.kind === 'literal') return `${name}: ${String(property.value)}`;
+// The browser uses the same renderer when adding a config or changing its catalog version.
+function createSchemaRenderer(
+  escapeHtml: (value: string) => string,
+  objectField: (value: unknown) => Record<string, unknown> | null,
+  unwrapSchema: (node: Record<string, unknown> | null) => Record<string, unknown> | null,
+  isSensitiveSchema: (node: Record<string, unknown> | null) => boolean,
+  schemaJsonExample: (node: Record<string, unknown> | null) => unknown,
+  valueAtPath: (config: Record<string, unknown>, path: string) => unknown,
+) {
+  function renderFields(schema: Record<string, unknown> | null | undefined, config: Record<string, unknown>, options: RenderSchemaOptions = {}): string {
+    const root = objectField(objectField(schema)?.root);
+    if (!root || root.kind !== 'object' || !objectField(root.properties)) {
+      return '<p class="muted">No config schema available for this plugin.</p>';
     }
+    if (isSensitiveSchema(root)) return '<p class="muted">This entire config is write-only. Replace it through the Vault API.</p>';
+    return renderProperties(root.properties as Record<string, unknown>, config, '', requiredSet(root), false, options);
   }
-  return `Option ${index + 1}`;
-}
 
-function inputAttrs(node: Record<string, unknown>, required: boolean, kind: 'number' | 'bool' | 'string'): string {
-  const attrs = [];
-  if (kind === 'number') attrs.push('type="number"');
-  if (required) attrs.push('required');
-  if (typeof node.minLength === 'number') attrs.push(`minlength="${node.minLength}"`);
-  if (typeof node.maxLength === 'number') attrs.push(`maxlength="${node.maxLength}"`);
-  if (typeof node.min === 'number') attrs.push(`min="${node.min}"`);
-  if (typeof node.max === 'number') attrs.push(`max="${node.max}"`);
-  return attrs.join(' ');
-}
+  function renderProperties(
+    properties: Record<string, unknown>,
+    config: Record<string, unknown>,
+    prefix: string,
+    required: Set<string>,
+    hideLiteralFields = false,
+    options: RenderSchemaOptions = {},
+  ): string {
+    return Object.entries(properties).map(([key, schema]) => {
+      const path = prefix ? `${prefix}.${key}` : key;
+      const value = Object.hasOwn(config, key) ? config[key] : undefined;
+      return renderSchemaControl(key, objectField(schema), path, value, required.has(key), hideLiteralFields, options);
+    }).join('');
+  }
 
-function fieldLabel(key: string, rawNode: Record<string, unknown> | null, node: Record<string, unknown>, required: boolean, overrideable = false): string {
-  const meta = fieldMeta(rawNode, node, required);
-  return `${escapeHtml(key)}${meta ? ` <span class="schema-meta">${escapeHtml(meta)}</span>` : ''}${overrideable ? ' <span class="schema-meta overrideable">overrideable</span>' : ''}`;
-}
+  function renderSchemaControl(
+    key: string,
+    rawNode: Record<string, unknown> | null,
+    path: string,
+    rawValue: unknown,
+    required: boolean,
+    hideLiteralField = false,
+    options: RenderSchemaOptions = {},
+  ): string {
+    const node = unwrapSchema(rawNode);
+    if (!node) return '';
+    required = required && rawNode?.kind !== 'optional' && !Object.hasOwn(node, 'default');
+    const value = rawValue === undefined ? node.default : rawValue;
+    const sensitive = isSensitiveSchema(rawNode);
+    const help = sensitive ? '' : schemaHelp(rawNode, node, required);
+    let control = '';
+    if (sensitive) {
+      control = renderSensitiveField(key, path, node.kind === 'string' ? 'string' : 'json', required, options.storedPaths?.has(path) ?? rawValue !== undefined);
+      if (node.kind !== 'string') control += `<div class="schema-json-example"><span class="schema-help">Example JSON structure (includes optional fields). Replace placeholders and adjust values for your setup.</span><pre><code>${escapeHtml(JSON.stringify(schemaJsonExample(rawNode), null, 2))}</code></pre></div>`;
+    } else if (node.kind === 'object' && objectField(node.properties)) {
+      control = `<fieldset class="schema-box" data-config-group="${escapeHtml(path)}"><legend>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}</legend>${help}${renderProperties(node.properties as Record<string, unknown>, objectField(value) ?? {}, path, requiredSet(node), false, options)}</fieldset>`;
+    } else if (node.kind === 'bool' || node.kind === 'boolean') {
+      control = `<label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}<select data-config-path="${escapeHtml(path)}" data-kind="bool" ${required ? 'required' : ''}><option value="true" ${value === true ? 'selected' : ''}>true</option><option value="false" ${value === false ? 'selected' : ''}>false</option></select>${help}</label>`;
+    } else if (node.kind === 'enum' && Array.isArray(node.values)) {
+      const choices = node.values.map((item) => {
+        const label = escapeHtml(String(item));
+        return `<option value="${label}" data-json-value="${escapeHtml(JSON.stringify(item))}" ${value === item ? 'selected' : ''}>${label}</option>`;
+      }).join('');
+      control = `<label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}<select data-config-path="${escapeHtml(path)}" data-kind="enum" ${required ? 'required' : ''}>${choices}</select>${help}</label>`;
+    } else if (node.kind === 'literal') {
+      const literal = `data-config-path="${escapeHtml(path)}" data-json-value="${escapeHtml(JSON.stringify(node.value ?? null))}" value="${escapeHtml(String(node.value))}"`;
+      control = hideLiteralField
+        ? `<input type="hidden" ${literal}>`
+        : `<label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}<input ${literal} readonly>${help}</label>`;
+    } else if (node.kind === 'array') {
+      const itemNode = objectField(node.items) ?? objectField(node.item);
+      const values = Array.isArray(value) ? value : [];
+      const row = (item: unknown) => `<div class="repeat-row" data-array-row>
+        <div>${renderSchemaControl('Item', itemNode, '', item, true)}</div>
+        <button type="button" class="secondary" data-remove-row>Remove</button>
+      </div>`;
+      control = `<fieldset class="schema-repeat" data-array-path="${escapeHtml(path)}">
+        <legend>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}</legend>${help}
+        <div data-repeat-rows>${values.map(row).join('')}</div>
+        <template data-array-template>${row(undefined)}</template>
+        <button type="button" class="secondary" data-add-array-item>Add Item</button>
+      </fieldset>`;
+    } else if (node.kind === 'record') {
+      const valueNode = unwrapSchema(objectField(node.valueSchema) ?? objectField(node.values) ?? objectField(node.value));
+      const kind = inputKind(valueNode);
+      const entries = Object.entries(objectField(value) ?? {});
+      const rows = (entries.length ? entries : [['', '']]).map(([recordKey, recordValue]) => `<div class="repeat-row"><input data-record-key placeholder="Key" value="${escapeHtml(String(recordKey))}"><input data-record-value data-kind="${escapeHtml(kind)}" ${kind === 'number' ? 'type="number"' : ''} placeholder="Value" value="${escapeHtml(String(recordValue ?? ''))}"><button type="button" class="secondary" data-remove-row>Remove</button></div>`).join('');
+      control = `<div class="schema-repeat" data-record-path="${escapeHtml(path)}" data-value-kind="${escapeHtml(kind)}"><label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}</label>${help}<div data-repeat-rows>${rows}</div><button type="button" class="secondary" data-add-record-row>Add Entry</button></div>`;
+    } else if (node.kind === 'tuple') {
+      const items = (Array.isArray(node.items) ? node.items : Array.isArray(node.elements) ? node.elements : []).map((item) => objectField(item));
+      const values = Array.isArray(value) ? value : [];
+      control = `<fieldset class="schema-box" data-tuple-path="${escapeHtml(path)}"><legend>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}</legend>${help}${items.map((item, index) => {
+        const child = unwrapSchema(item);
+        const kind = inputKind(child);
+        return `<label>Item ${index + 1}<input data-tuple-index="${index}" data-kind="${escapeHtml(kind)}" ${kind === 'number' ? 'type="number"' : ''} value="${escapeHtml(String(values[index] ?? child?.default ?? ''))}"></label>`;
+      }).join('')}</fieldset>`;
+    } else if (node.kind === 'union' && Array.isArray(node.variants ?? node.schemas)) {
+      control = renderUnionControl(key, rawNode, node, path, value, required, help, options);
+    } else {
+      const kind = inputKind(node);
+      control = `<label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}<input data-config-path="${escapeHtml(path)}" data-kind="${escapeHtml(kind)}" ${inputAttrs(node, required, kind)} value="${escapeHtml(String(value ?? ''))}">${help}</label>`;
+    }
+    if (rawNode?.kind === 'optional') {
+      const retained = options.retainedPaths && [...options.retainedPaths].some((secret) => secret === path || secret.startsWith(path + '.'));
+      control = optionalShell(key, path, control, rawValue !== undefined || Boolean(retained));
+    }
+    if (options.overrideMode && node.kind !== 'object' && !(node.kind === 'literal' && hideLiteralField)) {
+      control = overrideShell(path, control, valueAtPath(options.overrideConfig ?? {}, path) !== undefined);
+    }
+    return control;
+  }
 
-function schemaHelp(rawNode: Record<string, unknown> | null, node: Record<string, unknown>, required: boolean): string {
-  const description = node.metadata && typeof node.metadata === 'object' && 'description' in node.metadata
-    ? String((node.metadata as Record<string, unknown>).description)
-    : '';
-  const notes = [
-    description,
-    rawNode?.kind === 'optional' ? 'Enable this field to send it; disable it to omit it.' : required ? 'Required.' : '',
-    'default' in node ? `Default: ${formatDefault(node.default)}.` : '',
-  ].filter(Boolean).join(' ');
-  return notes ? `<span class="schema-help">${escapeHtml(notes)}</span>` : '';
+  function renderSensitiveField(key: string, path: string, kind: string, required: boolean, isSet: boolean): string {
+    const state = isSet ? 'readonly placeholder="(encrypted value set)"' : required ? 'required' : '';
+    return '<div class="schema-sensitive" data-sensitive-field="' + escapeHtml(path) + '"><label>' + escapeHtml(key)
+      + '<input type="password" data-config-path="' + escapeHtml(path) + '" data-kind="' + kind
+      + '" data-sensitive="true" data-secret-set="' + isSet + '" data-sensitive-required="' + required + '" ' + state + '>'
+      + (kind === 'json' ? '<span class="schema-help">Enter the complete value as JSON.</span>' : '') + '</label>'
+      + (isSet ? '<label class="schema-toggle"><input type="checkbox" data-sensitive-replace>Replace encrypted value</label>' : '') + '</div>';
+  }
+
+  function renderUnionControl(
+    key: string,
+    rawNode: Record<string, unknown> | null,
+    node: Record<string, unknown>,
+    path: string,
+    value: unknown,
+    required: boolean,
+    help: string,
+    options: RenderSchemaOptions = {},
+  ): string {
+    const variants = ((node.variants ?? node.schemas) as unknown[])
+      .map((variant) => unwrapSchema(objectField(variant)))
+      .filter((variant): variant is Record<string, unknown> => variant !== null);
+    if (variants.length === 0) return '';
+    const selectedIndex = selectUnionVariant(variants, value);
+    const optionHtml = variants.map((variant, index) => {
+      const label = unionVariantLabel(variant, index);
+      return `<option value="${index}" ${index === selectedIndex ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+    }).join('');
+    const panels = variants.map((variant, index) => {
+      const variantValue = index === selectedIndex ? value : undefined;
+      const childOptions = { ...options, overrideMode: false };
+      const fields = variant.kind === 'object' && objectField(variant.properties)
+        ? renderProperties(variant.properties as Record<string, unknown>, objectField(variantValue) ?? {}, path, requiredSet(variant), true, childOptions)
+        : renderSchemaControl(key, variant, path, variantValue, required, false, childOptions);
+      return `<div class="schema-union-panel" data-union-variant="${index}" ${index === selectedIndex ? '' : 'hidden'}>${fields}</div>`;
+    }).join('');
+    return `<div class="schema-union" data-union-path="${escapeHtml(path)}">
+      <label>${fieldLabel(key, rawNode, node, required, options.envOverridePaths?.has(path))}<select data-union-picker ${required ? 'required' : ''}>${optionHtml}</select>${help}</label>
+      ${panels}
+    </div>`;
+  }
+
+  function selectUnionVariant(variants: Record<string, unknown>[], value: unknown): number {
+    const object = objectField(value);
+    const matched = variants.findIndex((variant) => {
+      if (variant.kind === 'literal') return variant.value === value;
+      if (variant.kind === 'enum' && Array.isArray(variant.values)) return variant.values.includes(value);
+      const properties = objectField(variant.properties);
+      if (variant.kind !== 'object' || !object || !properties) return false;
+      const literals = Object.entries(properties).map(([key, raw]) => [key, unwrapSchema(objectField(raw))] as const)
+        .filter(([, property]) => property?.kind === 'literal');
+      return literals.length > 0 && literals.every(([key, property]) => object[key] === property?.value);
+    });
+    if (matched >= 0) return matched;
+    const sameType = variants.findIndex((variant) => {
+      if (variant.kind === 'object' || variant.kind === 'record') return object !== null;
+      if (variant.kind === 'array' || variant.kind === 'tuple') return Array.isArray(value);
+      if (variant.kind === 'string') return typeof value === 'string';
+      const kind = inputKind(variant);
+      return kind === 'number' && typeof value === 'number' || kind === 'bool' && typeof value === 'boolean';
+    });
+    return Math.max(0, sameType);
+  }
+
+  function unionVariantLabel(variant: Record<string, unknown>, index: number): string {
+    if (variant.kind === 'object' && objectField(variant.properties)) {
+      for (const [name, raw] of Object.entries(variant.properties as Record<string, unknown>)) {
+        const property = unwrapSchema(objectField(raw));
+        if (property?.kind === 'literal') return `${name}: ${String(property.value)}`;
+      }
+    }
+    return `Option ${index + 1}`;
+  }
+
+  function inputAttrs(node: Record<string, unknown>, required: boolean, kind: 'number' | 'bool' | 'string'): string {
+    const attrs = [];
+    if (kind === 'number') attrs.push('type="number"');
+    if (required) attrs.push('required');
+    if (typeof node.minLength === 'number') attrs.push(`minlength="${node.minLength}"`);
+    if (typeof node.maxLength === 'number') attrs.push(`maxlength="${node.maxLength}"`);
+    if (typeof node.min === 'number') attrs.push(`min="${node.min}"`);
+    if (typeof node.max === 'number') attrs.push(`max="${node.max}"`);
+    return attrs.join(' ');
+  }
+
+  function fieldLabel(key: string, rawNode: Record<string, unknown> | null, node: Record<string, unknown>, required: boolean, overrideable = false): string {
+    const meta = fieldMeta(rawNode, node, required);
+    return `${escapeHtml(key)}${meta ? ` <span class="schema-meta">${escapeHtml(meta)}</span>` : ''}${overrideable ? ' <span class="schema-meta overrideable">overrideable</span>' : ''}`;
+  }
+
+  function schemaHelp(rawNode: Record<string, unknown> | null, node: Record<string, unknown>, required: boolean): string {
+    const description = node.metadata && typeof node.metadata === 'object' && 'description' in node.metadata
+      ? String((node.metadata as Record<string, unknown>).description)
+      : '';
+    const notes = [
+      description,
+      rawNode?.kind === 'optional' ? 'Enable this field to send it; disable it to omit it.' : required ? 'Required.' : '',
+      'default' in node ? `Default: ${formatDefault(node.default)}.` : '',
+    ].filter(Boolean).join(' ');
+    return notes ? `<span class="schema-help">${escapeHtml(notes)}</span>` : '';
+  }
+
+  function fieldMeta(rawNode: Record<string, unknown> | null, node: Record<string, unknown>, required: boolean): string {
+    if (rawNode?.kind === 'optional') return 'optional';
+    if ('default' in node) return `default: ${formatDefault(node.default)}`;
+    return required ? 'required' : 'optional';
+  }
+
+  function optionalShell(key: string, path: string, control: string, enabled: boolean): string {
+    return `<div class="schema-optional" data-optional-field="${escapeHtml(path)}">
+      <label class="schema-toggle"><input type="checkbox" data-optional-toggle ${enabled ? 'checked' : ''}>Enable ${escapeHtml(key)}</label>
+      <div data-optional-content ${enabled ? '' : 'hidden'}>${control}</div>
+    </div>`;
+  }
+
+  function overrideShell(path: string, control: string, enabled: boolean): string {
+    return `<div class="schema-override" data-override-field="${escapeHtml(path)}">
+      <label class="schema-toggle"><input type="checkbox" data-override-toggle data-override-path="${escapeHtml(path)}" ${enabled ? 'checked' : ''}>Override this value</label>
+      <div data-override-content ${enabled ? '' : 'hidden'}>${control}</div>
+    </div>`;
+  }
+
+  function requiredSet(node: Record<string, unknown>): Set<string> {
+    if (Array.isArray(node.required)) return new Set(node.required.map(String));
+    const properties = objectField(node.properties) ?? {};
+    return new Set(Object.entries(properties)
+      .filter(([, value]) => objectField(value)?.kind !== 'optional')
+      .map(([key]) => key));
+  }
+
+  function formatDefault(value: unknown): string {
+    if (typeof value === 'string') return value;
+    return JSON.stringify(value);
+  }
+
+  function inputKind(node: Record<string, unknown> | null): 'number' | 'bool' | 'string' {
+    if (!node) return 'string';
+    if (node.kind === 'bool' || node.kind === 'boolean') return 'bool';
+    return ['int', 'int32', 'int64', 'number', 'float', 'float32', 'float64'].includes(String(node.kind)) ? 'number' : 'string';
+  }
+
+  return renderFields;
 }
 
 function redactSensitiveConfig(schema: Record<string, unknown> | null | undefined, config: Record<string, unknown>): Record<string, unknown> {
@@ -2437,45 +2518,6 @@ function deleteValueAtPath(target: Record<string, unknown>, path: string): void 
   let current: Record<string, unknown> | null = target;
   for (const part of parts.slice(0, -1)) current = objectField(current?.[part]);
   if (current) delete current[parts.at(-1)!];
-}
-
-function fieldMeta(rawNode: Record<string, unknown> | null, node: Record<string, unknown>, required: boolean): string {
-  if (rawNode?.kind === 'optional') return 'optional';
-  if ('default' in node) return `default: ${formatDefault(node.default)}`;
-  return required ? 'required' : 'optional';
-}
-
-function optionalShell(key: string, path: string, control: string, enabled: boolean): string {
-  return `<div class="schema-optional" data-optional-field="${escapeHtml(path)}">
-    <label class="schema-toggle"><input type="checkbox" data-optional-toggle ${enabled ? 'checked' : ''}>Enable ${escapeHtml(key)}</label>
-    <div data-optional-content ${enabled ? '' : 'hidden'}>${control}</div>
-  </div>`;
-}
-
-function overrideShell(path: string, control: string, enabled: boolean): string {
-  return `<div class="schema-override" data-override-field="${escapeHtml(path)}">
-    <label class="schema-toggle"><input type="checkbox" data-override-toggle data-override-path="${escapeHtml(path)}" ${enabled ? 'checked' : ''}>Override this value</label>
-    <div data-override-content ${enabled ? '' : 'hidden'}>${control}</div>
-  </div>`;
-}
-
-function requiredSet(node: Record<string, unknown>): Set<string> {
-  if (Array.isArray(node.required)) return new Set(node.required.map(String));
-  const properties = objectField(node.properties) ?? {};
-  return new Set(Object.entries(properties)
-    .filter(([, value]) => objectField(value)?.kind !== 'optional')
-    .map(([key]) => key));
-}
-
-function formatDefault(value: unknown): string {
-  if (typeof value === 'string') return value;
-  return JSON.stringify(value);
-}
-
-function inputKind(node: Record<string, unknown> | null): 'number' | 'bool' | 'string' {
-  if (!node) return 'string';
-  if (node.kind === 'bool' || node.kind === 'boolean') return 'bool';
-  return ['int', 'int32', 'int64', 'number', 'float', 'float32', 'float64'].includes(String(node.kind)) ? 'number' : 'string';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -2752,8 +2794,14 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     }
     const bindings = anyValiForms.createFormBindings({ schema: browserSchema(item.schema), errorIdPrefix: form.dataset.anyvaliPrefix });
     form.querySelectorAll('[data-config-path]').forEach((field) => {
-      const path = field.dataset.configPath;
+      const path = configControlPath(field, field.dataset.configPath);
       if (!path || isRetainedSecret(field)) return;
+      if (field.dataset.anyvaliPath && field.dataset.anyvaliPath !== path && field.closest('[data-array-row]')) {
+        const slot = field.nextElementSibling;
+        if (slot?.dataset.anyvaliErrorFor === field.dataset.anyvaliPath) slot.remove();
+        field.removeAttribute('data-anyvali-path');
+        field.removeAttribute('aria-describedby');
+      }
       const attrs = bindings.field(path);
       const applied = [];
       for (const [name, value] of Object.entries(attrs)) {
@@ -2796,16 +2844,17 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
   function fieldForAnyValiIssue(form, issue) {
     const path = anyValiPath(issue.path || []);
     const fields = Array.from(form.querySelectorAll('[data-config-path]')).filter((field) => !field.disabled && !isRetainedSecret(field));
-    const exact = fields.find((field) => field.dataset.configPath === path);
+    const exact = fields.find((field) => configControlPath(field, field.dataset.configPath) === path);
     if (exact) return exact;
     const jsonField = fields.find((field) => field.dataset.kind === 'json' &&
       (path.startsWith(field.dataset.configPath + '.') || path.startsWith(field.dataset.configPath + '[')));
     if (jsonField) return jsonField;
-    const group = Array.from(form.querySelectorAll('[data-array-path],[data-record-path],[data-tuple-path]')).find((item) => {
-      const groupPath = item.dataset.arrayPath || item.dataset.recordPath || item.dataset.tuplePath;
-      return path === groupPath || path.startsWith(groupPath + '.') || path.startsWith(groupPath + '[');
+    const groups = Array.from(form.querySelectorAll('[data-array-path],[data-record-path],[data-tuple-path]')).reverse();
+    const group = groups.find((item) => {
+      const groupPath = configControlPath(item, item.dataset.arrayPath ?? item.dataset.recordPath ?? item.dataset.tuplePath);
+      return fieldEnabled(item) && (path === groupPath || path.startsWith(groupPath + '.') || path.startsWith(groupPath + '['));
     });
-    return group?.querySelector('input:not(:disabled),select:not(:disabled),textarea:not(:disabled)') || null;
+    return group?.querySelector('input:not(:disabled),select:not(:disabled),textarea:not(:disabled),button:not(:disabled)') || null;
   }
   function showAnyValiIssues(form, issues) {
     let first;
@@ -2837,7 +2886,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     applyAnyValiBindings(form);
     clearAnyValiErrors(form);
     const issues = Array.from(form.elements).filter((field) => field.willValidate && !field.validity.valid)
-      .map((field) => ({ field, path: [field.dataset.configPath || field.name || 'Field'], message: field.validationMessage }));
+      .map((field) => ({ field, path: [configControlPath(field, field.dataset.configPath ?? field.name) || 'Field'], message: field.validationMessage }));
     const config = issues.length ? null : readConfigForm(form, issues);
     if (!issues.length) {
       const id = activeCatalogId(form);
@@ -2877,16 +2926,32 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     }
     current[parts[parts.length - 1]] = value;
   }
-  function readConfigForm(form, issues) {
+  function configControlPath(element, path) {
+    const row = element.closest('[data-array-row]');
+    if (!row) return path;
+    const rows = row.parentElement;
+    const group = rows.parentElement;
+    const parentPath = configControlPath(group, group.dataset.arrayPath);
+    const index = Array.from(rows.children).indexOf(row);
+    return parentPath + '[' + index + ']' + (path ? '.' + path : '');
+  }
+  function configElements(scope, selector) {
+    // Inside an array row, paths are relative to that item. Nested rows are read separately.
+    const row = scope.closest('[data-array-row]');
+    return Array.from(scope.querySelectorAll(selector)).filter((element) => element.closest('[data-array-row]') === row);
+  }
+  function readConfigForm(scope, issues) {
     const config = {};
-    form.querySelectorAll('[data-array-path]').forEach((group) => {
+    configElements(scope, '[data-array-path]').forEach((group) => {
       if (!fieldEnabled(group)) return;
-      const values = Array.from(group.querySelectorAll('[data-array-item]'))
-        .map((field) => parseFieldValue(field))
-        .filter((value) => value !== undefined);
-      if (values.length > 0) setPath(config, group.dataset.arrayPath, values);
+      const rows = group.querySelector(':scope > [data-repeat-rows]');
+      const values = Array.from(rows.children).map((row) => {
+        const item = readConfigForm(row, issues);
+        return Object.hasOwn(item, '') ? item[''] : item;
+      });
+      setPath(config, group.dataset.arrayPath, values);
     });
-    form.querySelectorAll('[data-record-path]').forEach((group) => {
+    configElements(scope, '[data-record-path]').forEach((group) => {
       if (!fieldEnabled(group)) return;
       const record = {};
       group.querySelectorAll('.repeat-row').forEach((row) => {
@@ -2897,7 +2962,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
       });
       if (Object.keys(record).length > 0) setPath(config, group.dataset.recordPath, record);
     });
-    form.querySelectorAll('[data-tuple-path]').forEach((group) => {
+    configElements(scope, '[data-tuple-path]').forEach((group) => {
       if (!fieldEnabled(group)) return;
       const values = [];
       group.querySelectorAll('[data-tuple-index]').forEach((field) => {
@@ -2906,14 +2971,13 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
       });
       if (values.length > 0) setPath(config, group.dataset.tuplePath, values);
     });
-    form.querySelectorAll('[data-config-path]').forEach((field) => {
+    configElements(scope, '[data-config-path]').forEach((field) => {
       if (!fieldEnabled(field)) return;
-      if (field.closest('[data-array-path],[data-record-path],[data-tuple-path]')) return;
       let value;
       try {
         value = parseFieldValue(field);
       } catch {
-        issues.push({ field, path: [field.dataset.configPath], message: 'Enter valid JSON.' });
+        issues.push({ field, path: [configControlPath(field, field.dataset.configPath)], message: 'Enter valid JSON.' });
         return;
       }
       if (value !== undefined) setPath(config, field.dataset.configPath, value);
@@ -2933,183 +2997,29 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
   }
   function parseFieldValue(field) {
     if (field.disabled) return undefined;
+    const encoded = field.dataset.jsonValue ?? field.selectedOptions?.[0]?.dataset.jsonValue;
+    if (encoded !== undefined) return JSON.parse(encoded);
     const raw = field.value;
-    if (raw === '' && field.dataset.sensitive !== 'true') return undefined;
+    const stringItem = field.dataset.kind === 'string' && field.dataset.configPath === '' && field.closest('[data-array-row]');
+    if (raw === '' && field.dataset.sensitive !== 'true' && !stringItem) return undefined;
     if (field.dataset.kind === 'json') return JSON.parse(raw);
     if (field.dataset.kind === 'number') return Number(raw);
     if (field.dataset.kind === 'bool') return raw === 'true';
     return raw;
   }
-  function schemaRoot(schema) {
-    return schema && schema.root && schema.root.kind === 'object' && !isSensitiveClient(schema.root) ? schema.root : null;
-  }
-  function escapeClient(value) {
-    return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-  }
-  const unwrapNode = ${unwrapSchema.toString()};
-  const renderSensitiveField = ${renderSensitiveField.toString()};
-  function inputKind(node) {
-    node = unwrapNode(node);
-    if (!node) return 'string';
-    if (node.kind === 'bool' || node.kind === 'boolean') return 'bool';
-    return ['int','int32','int64','number','float','float32','float64'].includes(String(node.kind)) ? 'number' : 'string';
-  }
-  function formatDefaultClient(value) {
-    return typeof value === 'string' ? value : JSON.stringify(value);
-  }
-  function fieldMetaClient(rawNode, node, required) {
-    if (rawNode && rawNode.kind === 'optional') return 'optional';
-    if (Object.prototype.hasOwnProperty.call(node, 'default')) return 'default: ' + formatDefaultClient(node.default);
-    return required ? 'required' : 'optional';
-  }
-  function fieldLabelClient(key, rawNode, node, required, overrideable) {
-    const meta = fieldMetaClient(rawNode, node, required);
-    return escapeClient(key)
-      + (meta ? ' <span class="schema-meta">' + escapeClient(meta) + '</span>' : '')
-      + (overrideable ? ' <span class="schema-meta overrideable">overrideable</span>' : '');
-  }
-  function schemaHelpClient(rawNode, node, required) {
-    const description = node && node.metadata && node.metadata.description ? String(node.metadata.description) : '';
-    const notes = [
-      description,
-      rawNode && rawNode.kind === 'optional' ? 'Enable this field to send it; disable it to omit it.' : required ? 'Required.' : '',
-      node && Object.prototype.hasOwnProperty.call(node, 'default') ? 'Default: ' + formatDefaultClient(node.default) + '.' : '',
-    ].filter(Boolean).join(' ');
-    return notes ? '<span class="schema-help">' + escapeClient(notes) + '</span>' : '';
-  }
-  const isSensitiveClient = ${isSensitiveSchema.toString()};
-  const schemaJsonExample = ${schemaJsonExample.toString()};
-  function optionalShellClient(key, path, control) {
-    return '<div class="schema-optional" data-optional-field="' + escapeClient(path) + '">'
-      + '<label class="schema-toggle"><input type="checkbox" data-optional-toggle>Enable ' + escapeClient(key) + '</label>'
-      + '<div data-optional-content hidden>' + control + '</div></div>';
-  }
-  function requiredKeysClient(node, properties) {
-    if (node && Array.isArray(node.required)) return node.required;
-    return Object.entries(properties || {})
-      .filter(([, value]) => !(value && value.kind === 'optional'))
-      .map(([key]) => key);
-  }
-  function primitiveInput(attrs, kind, value) {
-    return '<input ' + attrs + ' data-kind="' + kind + '"' + (kind === 'number' ? ' type="number"' : '') + ' value="' + escapeClient(value || '') + '">';
-  }
-  function inputAttrsClient(node, required, kind) {
-    const attrs = [];
-    if (required) attrs.push('required');
-    if (typeof node.minLength === 'number') attrs.push('minlength="' + node.minLength + '"');
-    if (typeof node.maxLength === 'number') attrs.push('maxlength="' + node.maxLength + '"');
-    if (typeof node.min === 'number') attrs.push('min="' + node.min + '"');
-    if (typeof node.max === 'number') attrs.push('max="' + node.max + '"');
-    return attrs.join(' ');
-  }
-  function repeatRow(kind, key, value) {
-    return '<div class="repeat-row">'
-      + (key === null ? '' : '<input data-record-key placeholder="Key" value="' + escapeClient(key || '') + '">')
-      + primitiveInput(key === null ? 'data-array-item' : 'data-record-value', kind, value)
+  const objectField = ${objectField.toString()};
+  const renderConfigFields = (${createSchemaRenderer.toString()})(
+    ${escapeHtml.toString()}, objectField, ${unwrapSchema.toString()}, ${isSensitiveSchema.toString()},
+    ${schemaJsonExample.toString()}, ${valueAtPath.toString()});
+  function recordRow(kind) {
+    return '<div class="repeat-row"><input data-record-key placeholder="Key">'
+      + '<input data-record-value data-kind="' + kind + '"' + (kind === 'number' ? ' type="number"' : '') + ' placeholder="Value">'
       + '<button type="button" class="secondary" data-remove-row>Remove</button></div>';
   }
-  function renderFields(properties, prefix, requiredKeys, hideLiteralFields, envOverridePaths, storedPaths = new Set()) {
-    const requiredSet = new Set(requiredKeys || []);
-    envOverridePaths ||= [];
-    return Object.entries(properties || {}).map(([key, rawNode]) => {
-      let node = unwrapNode(rawNode);
-      if (!node) return '';
-      const path = prefix ? prefix + '.' + key : key;
-      const required = requiredSet.has(key) && !(rawNode && rawNode.kind === 'optional') && !Object.prototype.hasOwnProperty.call(node, 'default');
-      const overrideable = envOverridePaths.includes(path);
-      const sensitive = isSensitiveClient(rawNode);
-      const help = sensitive ? '' : schemaHelpClient(rawNode, node, required);
-      let control = '';
-      if (sensitive) {
-        control = renderSensitiveField(escapeClient, key, path, node.kind === 'string' ? 'string' : 'json', required, storedPaths.has(path));
-        if (node.kind !== 'string') control += '<div class="schema-json-example"><span class="schema-help">Example JSON structure (includes optional fields). Replace placeholders and adjust values for your setup.</span><pre><code>' + escapeClient(JSON.stringify(schemaJsonExample(rawNode), null, 2)) + '</code></pre></div>';
-      } else if (node.kind === 'object' && node.properties) {
-        control = '<fieldset class="schema-box" data-config-group="' + escapeClient(path) + '"><legend>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '</legend>' + help + renderFields(node.properties, path, requiredKeysClient(node, node.properties), hideLiteralFields, envOverridePaths, storedPaths) + '</fieldset>';
-      } else if (node.kind === 'bool' || node.kind === 'boolean') {
-        control = '<label>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '<select data-config-path="' + escapeClient(path) + '" data-kind="bool"' + (required ? ' required' : '') + '><option value="true"' + (node.default === true ? ' selected' : '') + '>true</option><option value="false"' + (node.default === false ? ' selected' : '') + '>false</option></select>' + help + '</label>';
-      } else if (node.kind === 'enum' && Array.isArray(node.values)) {
-        control = '<label>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '<select data-config-path="' + escapeClient(path) + '" data-kind="string"' + (required ? ' required' : '') + '>' + node.values.map((item) => '<option value="' + escapeClient(item) + '"' + (String(node.default) === String(item) ? ' selected' : '') + '>' + escapeClient(item) + '</option>').join('') + '</select>' + help + '</label>';
-      } else if (node.kind === 'literal') {
-        control = hideLiteralFields
-          ? '<input type="hidden" data-config-path="' + escapeClient(path) + '" data-kind="string" value="' + escapeClient(node.value || '') + '">'
-          : '<label>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '<input data-config-path="' + escapeClient(path) + '" data-kind="string" value="' + escapeClient(node.value || '') + '" readonly' + (required ? ' required' : '') + '>' + help + '</label>';
-      } else if (node.kind === 'array') {
-        const kind = inputKind(node.items || node.item);
-        control = '<div class="schema-repeat" data-array-path="' + escapeClient(path) + '" data-item-kind="' + kind + '"><label>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '</label>' + help + '<div data-repeat-rows>' + repeatRow(kind, null, '') + '</div><button type="button" class="secondary" data-add-array-item>Add Item</button></div>';
-      } else if (node.kind === 'record') {
-        const kind = inputKind(node.valueSchema || node.values || node.value);
-        control = '<div class="schema-repeat" data-record-path="' + escapeClient(path) + '" data-value-kind="' + kind + '"><label>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '</label>' + help + '<div data-repeat-rows>' + repeatRow(kind, '', '') + '</div><button type="button" class="secondary" data-add-record-row>Add Entry</button></div>';
-      } else if (node.kind === 'tuple') {
-        const items = Array.isArray(node.items) ? node.items : Array.isArray(node.elements) ? node.elements : [];
-        control = '<fieldset class="schema-box" data-tuple-path="' + escapeClient(path) + '"><legend>' + fieldLabelClient(key, rawNode, node, required, overrideable) + '</legend>' + help + items.map((item, index) => '<label>Item ' + (index + 1) + primitiveInput('data-tuple-index="' + index + '"', inputKind(item), '') + '</label>').join('') + '</fieldset>';
-      } else if (node.kind === 'union' && Array.isArray(node.variants ?? node.schemas) && (node.variants ?? node.schemas)[0]) {
-        control = renderUnionClient(key, rawNode, node, path, required, help, envOverridePaths, storedPaths);
-      } else {
-        const kind = inputKind(node);
-        control = '<label>' + fieldLabelClient(key, rawNode, node, required, overrideable) + primitiveInput('data-config-path="' + escapeClient(path) + '" ' + inputAttrsClient(node, required, kind), kind, node.default || '') + help + '</label>';
-      }
-      return rawNode && rawNode.kind === 'optional' ? optionalShellClient(key, path, control) : control;
-    }).join('');
-  }
-  function unionVariantLabelClient(variant, index) {
-    variant = unwrapNode(variant);
-    if (variant && variant.kind === 'object' && variant.properties) {
-      for (const [name, raw] of Object.entries(variant.properties)) {
-        const property = unwrapNode(raw);
-        if (property && property.kind === 'literal') return name + ': ' + property.value;
-      }
-    }
-    return 'Option ' + (index + 1);
-  }
-  function renderUnionClient(key, rawNode, node, path, required, help, envOverridePaths, storedPaths) {
-    const variants = (node.variants || node.schemas || []).map(unwrapNode).filter(Boolean);
-    const options = variants.map((variant, index) => '<option value="' + index + '">' + escapeClient(unionVariantLabelClient(variant, index)) + '</option>').join('');
-    const panels = variants.map((variant, index) => {
-      const fields = variant.kind === 'object' && variant.properties
-        ? renderFields(variant.properties, path, requiredKeysClient(variant, variant.properties), true, envOverridePaths, storedPaths)
-        : renderFields({ [key]: variant }, '', [key], false, envOverridePaths, storedPaths);
-      return '<div class="schema-union-panel" data-union-variant="' + index + '"' + (index === 0 ? '' : ' hidden') + '>' + fields + '</div>';
-    }).join('');
-    return '<div class="schema-union" data-union-path="' + escapeClient(path) + '"><label>'
-      + fieldLabelClient(key, rawNode, node, required, envOverridePaths.includes(path))
-      + '<select data-union-picker' + (required ? ' required' : '') + '>' + options + '</select>'
-      + help + '</label>' + panels + '</div>';
-  }
-  function readCurrentConfig(form) {
-    try {
-      return JSON.parse(form.dataset.currentConfig || '{}') || {};
-    } catch {
-      return {};
-    }
-  }
-  function getPath(source, path) {
-    return path.split('.').reduce((current, part) => current && typeof current === 'object' ? current[part] : undefined, source);
-  }
-  function setFieldsFromConfig(scope, config, retained) {
-    scope.querySelectorAll('[data-optional-field]').forEach((group) => {
-      const path = group.dataset.optionalField;
-      const toggle = group.querySelector('[data-optional-toggle]');
-      if (toggle) {
-        toggle.checked = getPath(config, path) !== undefined || Array.from(retained).some((secret) => secret === path || secret.startsWith(path + '.'));
-      }
-    });
-    scope.querySelectorAll('[data-union-path]').forEach((group) => {
-      const unionValue = getPath(config, group.dataset.unionPath || '');
-      if (!unionValue || typeof unionValue !== 'object') return;
-      const picker = group.querySelector('[data-union-picker]');
-      if (!picker) return;
-      for (const panel of group.querySelectorAll('[data-union-variant]')) {
-        const literalFields = Array.from(panel.querySelectorAll('input[readonly][data-config-path]:not([data-sensitive]),input[type="hidden"][data-config-path]'));
-        const matches = literalFields.length > 0 && literalFields.every((field) => String(getPath(config, field.dataset.configPath || '')) === String(field.value));
-        if (matches) {
-          picker.value = panel.dataset.unionVariant || '0';
-          break;
-        }
-      }
-    });
-    scope.querySelectorAll('[data-config-path]').forEach((field) => {
-      if (field.closest('[data-array-path],[data-record-path],[data-tuple-path]')) return;
-      const value = getPath(config, field.dataset.configPath || '');
+  const getPath = ${valueAtPath.toString()};
+  function restoreSecretReplacements(scope, config) {
+    scope.querySelectorAll('[data-sensitive="true"]').forEach((field) => {
+      const value = getPath(config, field.dataset.configPath);
       if (value === undefined) return;
       if (isRetainedSecret(field)) {
         field.closest('[data-sensitive-field]').querySelector('[data-sensitive-replace]').checked = true;
@@ -3146,10 +3056,9 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
       envStatus.textContent = envPaths.length > 0 ? '' : 'Plugin does not declare overrideable paths.';
     }
     const fields = form.querySelector('[data-config-fields]');
-    const root = schemaRoot(item.schema);
     if (!fields) return;
-    fields.innerHTML = root ? renderFields(root.properties, '', requiredKeysClient(root, root.properties), false, envPaths, storedPaths) : '<p class="muted">No config schema available for this plugin.</p>';
-    setFieldsFromConfig(fields, config, retained);
+    fields.innerHTML = renderConfigFields(item.schema, config, { envOverridePaths: new Set(envPaths), storedPaths, retainedPaths: retained });
+    restoreSecretReplacements(fields, config);
     syncDynamicFields(fields);
     anyValiReady.then(() => applyAnyValiBindings(form));
   }
@@ -3161,10 +3070,16 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
       return;
     }
     const group = button.closest('.schema-repeat');
-    const rows = group?.querySelector('[data-repeat-rows]');
+    const rows = group?.querySelector(':scope > [data-repeat-rows]');
     if (!group || !rows) return;
-    if (button.matches('[data-add-array-item]')) rows.insertAdjacentHTML('beforeend', repeatRow(group.dataset.itemKind || 'string', null, ''));
-    if (button.matches('[data-add-record-row]')) rows.insertAdjacentHTML('beforeend', repeatRow(group.dataset.valueKind || 'string', '', ''));
+    if (button.matches('[data-add-array-item]')) {
+      rows.append(group.querySelector(':scope > [data-array-template]').content.cloneNode(true));
+      const row = rows.lastElementChild;
+      syncDynamicFields(row);
+      if (button.form) applyAnyValiBindings(button.form);
+      row.querySelector('input:not(:disabled),select:not(:disabled),button:not(:disabled)')?.focus();
+    }
+    if (button.matches('[data-add-record-row]')) rows.insertAdjacentHTML('beforeend', recordRow(group.dataset.valueKind || 'string'));
   });
   document.querySelectorAll('[data-plugin-picker]').forEach((select) => {
     const form = select.closest('form');

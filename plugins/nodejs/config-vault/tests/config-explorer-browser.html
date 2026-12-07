@@ -76,9 +76,37 @@ frame.onload = async () => {
     const extra = option('appsOAuth.extra');
     assert(extra.querySelector('[data-optional-content]').hidden && control('appsOAuth.extra').disabled, 'Unchecked nested group hides and disables its contents');
     assert(await valid(), 'Stored encrypted values validate without an entered replacement');
+    const policyGroup = () => oauth.querySelector('[data-array-path="filingRetentionPolicies"]');
+    const rows = (group) => [...group.querySelector(':scope > [data-repeat-rows]').children];
+    const add = (group) => group.querySelector(':scope > [data-add-array-item]').click();
+    const roleGroup = (row) => row.querySelector('[data-array-path="requiredRoles"]');
+    const field = (row, path) => row.querySelector('[data-config-path="' + path + '"]');
+    const policies = () => JSON.parse(oauth.elements.config.value).filingRetentionPolicies;
+    assert(JSON.stringify(JSON.parse(oauth.elements.config.value).matrix) === '[[2,"two"]]', 'Nested arrays preserve enum value types');
+    const existing = rows(policyGroup())[0];
+    assert(field(existing, 'id').value === 'existing' && field(existing, 'minimumDays').value === '30', 'Existing policy is shown as separate fields');
+    assert(field(rows(roleGroup(existing))[0], '').value === 'summary', 'Existing role is selected');
+    add(policyGroup());
+    const added = rows(policyGroup())[1];
+    set(field(added, 'id'), 'annual');
+    set(field(added, 'minimumDays'), '365');
+    assert(!await valid() && oauth.querySelector('.status').textContent.includes('filingRetentionPolicies[1].requiredRoles'), 'Missing roles report the nested array path');
+    set(field(added, 'id'), 'invalid id');
+    add(roleGroup(added));
+    set(field(rows(roleGroup(added))[0], ''), 'workbook');
+    assert(!await valid() && oauth.querySelector('.status').textContent.includes('filingRetentionPolicies[1].id'), 'Invalid policy reports its indexed field');
+    set(field(added, 'id'), 'annual');
+    assert(await valid(), 'New policy validates after correcting its ID');
+    const addedPolicy = policies()[1];
+    assert(addedPolicy.id === 'annual' && addedPolicy.minimumDays === 365 && addedPolicy.requiredRoles.join() === 'workbook', 'New policy serializes roles, ID, and numeric days');
     assert(control(urlPath).readOnly && !control(urlPath).willValidate && !control(urlPath).hasAttribute('pattern'), 'Stored URL is read-only and has no constraints');
     oauth.querySelector('[data-version-lock]').click();
     assert(await valid(), 'Stored fields are retained after unlocking a new catalog version');
+    assert(policies()[0].id === 'existing' && policies()[1].requiredRoles[0] === 'workbook', 'Policies survive catalog rerender');
+    rows(policyGroup())[0].querySelector(':scope > [data-remove-row]').click();
+    assert(await valid() && policies().length === 1 && policies()[0].id === 'annual', 'Removing a policy keeps the remaining row');
+    rows(policyGroup())[0].querySelector(':scope > [data-remove-row]').click();
+    assert(await valid() && policies().length === 0, 'Removing the last policy submits an empty array');
     assert(control(urlPath).readOnly, 'Rerender keeps the URL read-only');
     replace(urlPath).click();
     assert(!control(urlPath).readOnly && control(urlPath).required && control(urlPath).hasAttribute('pattern'), 'Replacement restores URL constraints');
@@ -115,6 +143,10 @@ frame.onload = async () => {
     const picker = newConfig.querySelector('[data-plugin-picker]');
     picker.value = 'plugin-oauth-latest';
     picker.dispatchEvent(new win.Event('change', { bubbles: true }));
+    const newPolicies = newConfig.querySelector('[data-array-path="filingRetentionPolicies"]');
+    assert(rows(newPolicies).length === 0, 'New config starts with the schema default');
+    add(newPolicies);
+    assert(field(rows(newPolicies)[0], 'minimumDays').type === 'number', 'New config uses the same policy controls');
     newConfig.querySelector('[data-optional-field="appsOAuth"] [data-optional-toggle]').click();
     const unsetUrl = newConfig.querySelector('[data-config-path="appsOAuth.databaseUrl"]');
     assert(!unsetUrl.readOnly && unsetUrl.required && !unsetUrl.closest('[data-sensitive-field]').querySelector('[data-sensitive-replace]'), 'Unset secret is editable immediately');
@@ -138,7 +170,7 @@ frame.onload = async () => {
     const [status, refreshed] = await Promise.all([savedStatus, reloaded]);
     assert(status === 'Saved.', 'Successful response clears Saving status before navigation');
     assert(refreshed !== doc && refreshed.querySelector('[data-config-tree] [aria-current="true"]').textContent === 'oauth', 'Reload fetches a fresh document and reopens the saved config');
-    result.textContent = 'PASS: explorer, secret replacements, validation and retry, collapsed groups, save confirmation and reload';
+    result.textContent = 'PASS: explorer, recursive policy arrays, secret replacements, validation and retry, save confirmation and reload';
   } catch (error) { result.textContent = 'FAIL: ' + error.message; }
 };
 </script></html>

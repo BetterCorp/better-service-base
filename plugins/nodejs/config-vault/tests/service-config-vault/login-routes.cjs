@@ -347,6 +347,24 @@ module.exports = async ({ pluginRoot }) => {
                 },
               } },
               port: { kind: 'int32', min: 1, default: 3200 },
+              filingRetentionPolicies: {
+                kind: 'array', default: [],
+                items: {
+                  kind: 'object', unknownKeys: 'reject', required: ['id', 'minimumDays', 'requiredRoles'],
+                  properties: {
+                    id: { kind: 'string', minLength: 1, maxLength: 160, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]*$' },
+                    minimumDays: { kind: 'int', min: 1, max: 365000 },
+                    requiredRoles: {
+                      kind: 'array', minItems: 1, maxItems: 4,
+                      items: { kind: 'enum', values: ['plan', 'summary', 'record-of-advice', 'workbook'] },
+                    },
+                  },
+                },
+              },
+              matrix: {
+                kind: 'array', default: [[2, 'two']],
+                items: { kind: 'array', items: { kind: 'enum', values: [2, 'two'] } },
+              },
             },
           } },
         };
@@ -376,6 +394,7 @@ module.exports = async ({ pluginRoot }) => {
             worker: { plugin: 'service-api', enabled: false },
             oauth: { plugin: 'service-oauth', version: '1.0.0', enabled: true, config: {
               appsOAuth: { databaseUrl: 'postgresql://must-stay-secret', encryption: { key: 'must-stay-secret' } },
+              filingRetentionPolicies: [{ id: 'existing', minimumDays: 30, requiredRoles: ['summary'] }],
             } },
           } },
           inheritedDraft: { observable: {}, events: {}, services: { shared: { plugin: 'service-api', enabled: true, config: { host: 'shared' } } } },
@@ -661,8 +680,9 @@ module.exports = async ({ pluginRoot }) => {
     assert.match(deploymentHtml, /value="shared:other-shared"\s*>Shared: Other App \/ prod/);
     assert.doesNotMatch(deploymentHtml, /value="deployment:other-python"/);
     // Exercise server-rendered edits and the actual browser renderer used for new plugins.
-    const clientSource = deploymentHtml.slice(deploymentHtml.indexOf('function escapeClient('), deploymentHtml.indexOf('function readCurrentConfig('));
-    const renderFields = new Function(clientSource + '; return renderFields;')();
+    const clientSource = deploymentHtml.slice(deploymentHtml.indexOf('  const objectField = '), deploymentHtml.indexOf('  function recordRow('));
+    const renderConfigFields = new Function(clientSource + '; return renderConfigFields;')();
+    const renderFields = (properties, required) => renderConfigFields({ root: { kind: 'object', properties, required } }, {});
     const exampleHtml = renderFields({ credentials: { kind: 'record', values: { kind: 'string', default: 'do-not-expose', metadata: { sensitive: true } } } });
     for (const html of [deploymentHtml, exampleHtml]) {
       assert.match(html, /Example JSON structure/);
@@ -673,7 +693,7 @@ module.exports = async ({ pluginRoot }) => {
     assert.match(escapedExample, /&lt;\/code&gt;&lt;script&gt;/);
     assert.doesNotMatch(escapedExample, /<script\b/i);
     const root = rabbitIdentity.export('extended').root;
-    const browserHtml = renderFields({ ...root.properties, host: { kind: 'string' } }, '', [...root.required, 'host']);
+    const browserHtml = renderFields({ ...root.properties, host: { kind: 'string' } }, [...root.required, 'host']);
     for (const html of [deploymentHtml, browserHtml]) {
       for (const [key, defaultValue] of [['platformKey', 'null'], ['uniqueId', 'worker']]) {
         const label = html.match(new RegExp('<label>' + key + '[\\s\\S]*?</label>'))?.[0];
@@ -684,11 +704,13 @@ module.exports = async ({ pluginRoot }) => {
       assert.match(html, /<input[^>]*data-config-path="host"[^>]*\brequired\b/);
     }
     const bindingSource = deploymentHtml.slice(deploymentHtml.indexOf('function activeCatalogId('), deploymentHtml.indexOf('function clearAnyValiErrors('));
-    const applyBindings = new Function('vaultPluginCatalog', 'anyValiForms', bindingSource + '; return applyAnyValiBindings;')(
+    const controlPathSource = deploymentHtml.slice(deploymentHtml.indexOf('function configControlPath('), deploymentHtml.indexOf('function configElements('));
+    const applyBindings = new Function('vaultPluginCatalog', 'anyValiForms', bindingSource + controlPathSource + '; return applyAnyValiBindings;')(
       { rabbit: { schema: rabbitIdentity.export('extended') } }, await import('anyvali/forms'),
     );
     const fields = Object.keys(root.properties).map(key => ({
       dataset: { configPath: key }, attributes: new Map(),
+      closest() { return null; },
       hasAttribute(name) { return this.attributes.has(name); },
       setAttribute(name, value) { this.attributes.set(name, value); },
     }));
