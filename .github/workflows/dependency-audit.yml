@@ -1,5 +1,24 @@
 name: Dependency audit
 on:
+  push:
+    branches:
+      - develop
+      - master
+    paths:
+      - package.json
+      - package-lock.json
+      - '**/package.json'
+      - '**/pyproject.toml'
+      - go.mod
+      - go.sum
+      - 'go/**/*.go'
+      - 'plugins/go/**/*.go'
+      - '**/Cargo.toml'
+      - Cargo.lock
+      - '**/*.csproj'
+      - '**/*.props'
+      - dotnet/BSB.sln
+      - .github/workflows/dependency-audit.yml
   pull_request:
     paths:
       - package.json
