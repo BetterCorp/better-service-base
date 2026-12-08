@@ -2092,6 +2092,7 @@ function validateAnyValiNode(
 function assertSafeSchemaDocument(document: Record<string, unknown> | null): void {
   if (!document) return;
   assertSafePortableSchema(document);
+  assertSafeVaultSchemaRenderCost(document);
   const root = objectField(objectField(document.root) ?? document);
   const paths = envOverridePathsFromSchema(document);
   if (paths.length > 256) throw new Error('Config schema declares too many environment override paths');
@@ -2104,6 +2105,77 @@ function assertSafeSchemaDocument(document: Record<string, unknown> | null): voi
     const node = root ? schemaNodeAtPath(root, path) : null;
     if (!node) throw new Error(`Config schema environment override path ${path} does not exist`);
     if (node.kind === 'object') throw new Error(`Config schema environment override path ${path} must reference a value, array, or record`);
+  }
+}
+
+function assertSafeVaultSchemaRenderCost(document: Record<string, unknown>): void {
+  const root = objectField(document.root) ?? document;
+  countVaultSchemaControls(root, undefined, { controls: 0 });
+}
+
+function countVaultSchemaControls(
+  rawNode: Record<string, unknown>,
+  rawValue: unknown,
+  budget: { controls: number },
+): void {
+  let node: Record<string, unknown> | null = rawNode;
+  let value = rawValue;
+  for (let depth = 0; node && depth <= 64; depth += 1) {
+    if (value === undefined && Object.hasOwn(node, 'default')) value = node.default;
+    if (node.kind !== 'optional' && node.kind !== 'nullable') break;
+    node = objectField(node.schema);
+  }
+  if (!node) return;
+  if (value === undefined && Object.hasOwn(node, 'default')) value = node.default;
+
+  addVaultSchemaControls(budget, 1);
+  if (node.kind === 'object') {
+    const properties = objectField(node.properties);
+    const values = objectField(value);
+    for (const [key, child] of Object.entries(properties ?? {})) {
+      const childNode = objectField(child);
+      if (childNode) countVaultSchemaControls(childNode, values?.[key], budget);
+    }
+    return;
+  }
+  if (node.kind === 'array') {
+    const itemNode = objectField(node.items) ?? objectField(node.item);
+    if (!itemNode) return;
+    for (const item of Array.isArray(value) ? value : []) {
+      addVaultSchemaControls(budget, 1);
+      countVaultSchemaControls(itemNode, item, budget);
+    }
+    countVaultSchemaControls(itemNode, undefined, budget);
+    return;
+  }
+  if (node.kind === 'record') {
+    addVaultSchemaControls(budget, Math.max(Object.keys(objectField(value) ?? {}).length, 1) * 3);
+    return;
+  }
+  if (node.kind === 'tuple') {
+    const items = Array.isArray(node.items) ? node.items : Array.isArray(node.elements) ? node.elements : [];
+    const values = Array.isArray(value) ? value : [];
+    for (const [index, item] of items.entries()) {
+      const itemNode = objectField(item);
+      if (itemNode) countVaultSchemaControls(itemNode, values[index], budget);
+    }
+    return;
+  }
+  if (node.kind === 'union') {
+    const variants = Array.isArray(node.variants) ? node.variants : Array.isArray(node.schemas) ? node.schemas : [];
+    for (const variant of variants) {
+      const variantNode = objectField(variant);
+      if (variantNode) countVaultSchemaControls(variantNode, value, budget);
+    }
+    return;
+  }
+  if (node.kind === 'enum' && Array.isArray(node.values)) addVaultSchemaControls(budget, node.values.length);
+}
+
+function addVaultSchemaControls(budget: { controls: number }, count: number): void {
+  budget.controls += count;
+  if (!Number.isSafeInteger(budget.controls) || budget.controls > 10_000) {
+    throw new Error('Schema exceeds the maximum render control count');
   }
 }
 
