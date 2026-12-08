@@ -149,6 +149,32 @@ module.exports = async ({ pluginRoot }) => {
     eventSchema: { pluginName: 'Private API', version: '1.1.0', events: {} },
     configSchema: { root: { kind: 'object', properties: { port: { kind: 'int32' } } } },
   };
+  const wideProperties = Object.fromEntries(Array.from({ length: 1_500 }, (_, index) => [
+    `field${index}`,
+    { kind: 'string' },
+  ]));
+  const expensiveDefaults = Array.from({ length: 1_500 }, () => ({}));
+  await assert.rejects(
+    () => vault.publishPrivatePlugin(created.secret, {
+      ...request,
+      version: '1.0.2',
+      eventSchema: { pluginName: 'Private API', version: '1.0.2', events: {} },
+      configSchema: {
+        root: {
+          kind: 'object',
+          properties: {
+            entries: {
+              kind: 'array',
+              default: expensiveDefaults,
+              items: { kind: 'object', properties: wideProperties },
+            },
+          },
+        },
+      },
+    }),
+    /maximum render control count/,
+  );
+
   const published = await vault.publishPrivatePlugin(created.secret, request);
   assert.equal(published.status, 'published');
   assert.equal(published.plugin.source, 'upload');
