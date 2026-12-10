@@ -76,6 +76,8 @@ Plugin schemas may declare type-checked `envOverridePaths`. The deployment profi
 
 AnyVali fields described with `{ sensitive: true, writeonly: true }` render as password controls and are never returned into editable page data. An unchanged blank control preserves the encrypted value; Replace permits a new value (including a schema-valid empty string), and disabling an optional sensitive field explicitly clears it.
 
+For PEM keys and other multiline string secrets, select Replace (when a value is already stored), then **Multiline entry**. The new value is visible while editing in that mode; stored secrets remain hidden. Pasting line breaks into a single-line password control is blocked so the browser cannot silently remove them. Clear a multiline value before returning to single-line entry.
+
 Containers are not locked to versions. On restart, `config-vault` pulls the active published version for its key's profile.
 
 Deleting an application deletes its deployments and related deployment data. Deleting a deployment deletes its deployment profiles and related deployment data. Deleting a deployment profile deletes its config drafts, versions, and container keys.

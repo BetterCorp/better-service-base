@@ -76,6 +76,32 @@ frame.onload = async () => {
     const extra = option('appsOAuth.extra');
     assert(extra.querySelector('[data-optional-content]').hidden && control('appsOAuth.extra').disabled, 'Unchecked nested group hides and disables its contents');
     assert(await valid(), 'Stored encrypted values validate without an entered replacement');
+    const keyPath = 'appsOAuth.privateKey';
+    const pem = '-----BEGIN PRIVATE KEY-----\nSyntheticBase64LineOne\nSyntheticBase64LineTwo\n-----END PRIVATE KEY-----\n';
+    const mode = () => control(keyPath).closest('[data-sensitive-field]').querySelector('[data-sensitive-multiline]');
+    assert(control(keyPath).type === 'password' && control(keyPath).readOnly, 'Stored string secrets remain masked and read-only');
+    mode().click();
+    assert(control(keyPath).type === 'password' && control(keyPath).readOnly, 'Multiline mode cannot reveal a retained secret');
+    replace(keyPath).click();
+    const clipboard = new win.DataTransfer();
+    clipboard.setData('text/plain', pem);
+    const paste = new win.ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true });
+    control(keyPath).dispatchEvent(paste);
+    assert(paste.defaultPrevented && control(keyPath).value === '', 'Multiline paste into a password field is blocked before newline sanitization');
+    assert(!await valid() && oauth.querySelector('.status').textContent.includes('Multiline entry'), 'Blocked paste produces an actionable validation error');
+    mode().click();
+    assert(control(keyPath).tagName === 'TEXTAREA' && !control(keyPath).closest('[data-sensitive-field]').querySelector('[data-sensitive-multiline-help]').hidden, 'Explicit multiline mode explains that the new value is visible');
+    set(control(keyPath), pem);
+    assert(await valid() && JSON.parse(oauth.elements.config.value).appsOAuth.privateKey === pem, 'PEM line breaks and trailing newline survive form serialization');
+    mode().click();
+    assert(control(keyPath).tagName === 'TEXTAREA' && control(keyPath).value === pem && !await valid(), 'Switching back cannot silently remove line breaks');
+    replace(keyPath).click();
+    assert(control(keyPath).type === 'password' && control(keyPath).readOnly && !control(keyPath).value, 'Cancel removes the replacement and restores masked retention');
+    assert(await valid() && !Object.hasOwn(JSON.parse(oauth.elements.config.value).appsOAuth || {}, 'privateKey'), 'Cancelling multiline entry preserves the existing encrypted secret');
+    replace(keyPath).click();
+    mode().click();
+    set(control(keyPath), pem);
+    assert(await valid(), 'A multiline replacement can be entered after cancellation');
     const policyGroup = () => oauth.querySelector('[data-array-path="filingRetentionPolicies"]');
     const rows = (group) => [...group.querySelector(':scope > [data-repeat-rows]').children];
     const add = (group) => group.querySelector(':scope > [data-add-array-item]').click();
@@ -102,6 +128,7 @@ frame.onload = async () => {
     assert(control(urlPath).readOnly && !control(urlPath).willValidate && !control(urlPath).hasAttribute('pattern'), 'Stored URL is read-only and has no constraints');
     oauth.querySelector('[data-version-lock]').click();
     assert(await valid(), 'Stored fields are retained after unlocking a new catalog version');
+    assert(control(keyPath).tagName === 'TEXTAREA' && control(keyPath).value === pem && JSON.parse(oauth.elements.config.value).appsOAuth.privateKey === pem, 'Catalog rerender preserves an unsaved multiline secret');
     assert(policies()[0].id === 'existing' && policies()[1].requiredRoles[0] === 'workbook', 'Policies survive catalog rerender');
     rows(policyGroup())[0].querySelector(':scope > [data-remove-row]').click();
     assert(await valid() && policies().length === 1 && policies()[0].id === 'annual', 'Removing a policy keeps the remaining row');
@@ -138,6 +165,7 @@ frame.onload = async () => {
     oauth.requestSubmit();
     const savedConfig = JSON.parse((await payload).config);
     assert(savedConfig.appsOAuth.encryption.key === 'new-key' && !Object.hasOwn(savedConfig.appsOAuth, 'databaseUrl'), 'Form submits a replacement without overwriting the retained URL');
+    assert(savedConfig.appsOAuth.privateKey === pem, 'HTTP submission retains the complete multiline secret');
     choose('Add Plugin');
     const newConfig = current()[0].querySelector('form[data-config-form]');
     const picker = newConfig.querySelector('[data-plugin-picker]');
@@ -171,6 +199,6 @@ frame.onload = async () => {
     assert(status === 'Saved.', 'Successful response clears Saving status before navigation');
     assert(refreshed !== doc && refreshed.querySelector('[data-config-tree] [aria-current="true"]').textContent === 'oauth', 'Reload fetches a fresh document and reopens the saved config');
     result.textContent = 'PASS: explorer, recursive policy arrays, secret replacements, validation and retry, save confirmation and reload';
-  } catch (error) { result.textContent = 'FAIL: ' + error.message; }
+  } catch (error) { result.textContent = 'FAIL: ' + (error.stack || error.message); }
 };
 </script></html>

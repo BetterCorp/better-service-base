@@ -339,6 +339,7 @@ module.exports = async ({ pluginRoot }) => {
                 required: ['databaseUrl', 'encryption'],
                 properties: {
                   databaseUrl: { kind: 'string', pattern: '^postgresql://', metadata: { sensitive: true } },
+                  privateKey: { kind: 'string', metadata: { sensitive: true } },
                   encryption: {
                     kind: 'object', metadata: { sensitive: true }, required: ['key'],
                     properties: { key: { kind: 'string', minLength: 4 } },
@@ -393,7 +394,7 @@ module.exports = async ({ pluginRoot }) => {
             api: { plugin: 'service-api', enabled: true, autoPinned: true, allowEnvOverrides: true, config: { credentials: { api: 'must-stay-secret' } } },
             worker: { plugin: 'service-api', enabled: false },
             oauth: { plugin: 'service-oauth', version: '1.0.0', enabled: true, config: {
-              appsOAuth: { databaseUrl: 'postgresql://must-stay-secret', encryption: { key: 'must-stay-secret' } },
+              appsOAuth: { databaseUrl: 'postgresql://must-stay-secret', privateKey: 'must-stay-secret', encryption: { key: 'must-stay-secret' } },
               filingRetentionPolicies: [{ id: 'existing', minimumDays: 30, requiredRoles: ['summary'] }],
             } },
           } },

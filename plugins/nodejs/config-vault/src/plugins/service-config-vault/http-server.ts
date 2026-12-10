@@ -2364,7 +2364,9 @@ function createSchemaRenderer(
       + '<input type="password" data-config-path="' + escapeHtml(path) + '" data-kind="' + kind
       + '" data-sensitive="true" data-secret-set="' + isSet + '" data-sensitive-required="' + required + '" ' + state + '>'
       + (kind === 'json' ? '<span class="schema-help">Enter the complete value as JSON.</span>' : '') + '</label>'
-      + (isSet ? '<label class="schema-toggle"><input type="checkbox" data-sensitive-replace>Replace encrypted value</label>' : '') + '</div>';
+      + (isSet ? '<label class="schema-toggle"><input type="checkbox" data-sensitive-replace>Replace encrypted value</label>' : '')
+      + (kind === 'string' ? '<button type="button" class="secondary" data-sensitive-multiline aria-pressed="false"' + (isSet ? ' disabled' : '') + '>Multiline entry</button>'
+        + '<p class="schema-help" data-sensitive-multiline-help role="status" hidden>The new value is visible while editing in multiline mode.</p>' : '') + '</div>';
   }
 
   function renderUnionControl(
@@ -3025,7 +3027,9 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
         field.closest('[data-sensitive-field]').querySelector('[data-sensitive-replace]').checked = true;
         syncSensitiveField(field, true);
       }
-      field.value = field.dataset.kind === 'json' ? JSON.stringify(value) : String(value ?? '');
+      const raw = field.dataset.kind === 'json' ? JSON.stringify(value) : String(value ?? '');
+      if (field.dataset.kind === 'string' && /[\\r\\n]/.test(raw)) field = setSensitiveMultiline(field, true);
+      field.value = raw;
     });
   }
   function syncDynamicFields(scope) {
@@ -3116,6 +3120,10 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     group.querySelectorAll('input,select,textarea,button').forEach((field) => {
       field.disabled = Boolean(inHiddenConfigGroup(field));
     });
+    group.querySelectorAll('[data-sensitive-multiline]').forEach((button) => {
+      const field = button.closest('[data-sensitive-field]').querySelector('[data-sensitive="true"]');
+      button.disabled = field.disabled || field.readOnly;
+    });
   }
   function syncToggleGroup(group, name) {
     const toggle = group.querySelector('[data-' + name + '-toggle]');
@@ -3126,12 +3134,71 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
   function syncOptionalGroup(group) { syncToggleGroup(group, 'optional'); }
   function syncOverrideGroup(group) { syncToggleGroup(group, 'override'); }
   function syncEnabledOverrideGroup(group) { syncToggleGroup(group, 'enabled-override'); }
+  function setSensitiveMultiline(field, multiline) {
+    if ((field.tagName === 'TEXTAREA') === multiline) return field;
+    const replacement = document.createElement(multiline ? 'textarea' : 'input');
+    for (const attr of field.attributes) if (attr.name !== 'type') replacement.setAttribute(attr.name, attr.value);
+    if (multiline) { replacement.rows = 6; replacement.spellcheck = false; }
+    else replacement.type = 'password';
+    replacement.value = field.value;
+    const attrs = sensitiveBindingAttrs.get(field);
+    if (attrs) sensitiveBindingAttrs.set(replacement, attrs);
+    sensitiveBindingAttrs.delete(field);
+    field.replaceWith(replacement);
+    const group = replacement.closest('[data-sensitive-field]');
+    const button = group.querySelector('[data-sensitive-multiline]');
+    button.setAttribute('aria-pressed', String(multiline));
+    button.textContent = multiline ? 'Single-line entry' : 'Multiline entry';
+    group.querySelector('[data-sensitive-multiline-help]').hidden = !multiline;
+    return replacement;
+  }
+  function sensitiveModeError(field, message) {
+    field.setCustomValidity(message);
+    field.dataset.multilineError = 'true';
+    showAnyValiIssues(field.form, [{ field, path: [configControlPath(field, field.dataset.configPath)], message }]);
+  }
+  document.addEventListener('paste', (event) => {
+    const field = event.target.closest('[data-sensitive="true"][data-kind="string"]');
+    if (!field || field.tagName !== 'INPUT' || field.readOnly || field.disabled) return;
+    const text = event.clipboardData?.getData('text/plain') || '';
+    if (!/[\\r\\n]/.test(text)) return;
+    event.preventDefault();
+    sensitiveModeError(field, 'Choose Multiline entry before pasting a value with line breaks.');
+  });
+  document.addEventListener('input', (event) => {
+    const field = event.target.closest('[data-multiline-error]');
+    if (!field) return;
+    field.setCustomValidity('');
+    delete field.dataset.multilineError;
+    clearFieldError(field.form, field);
+  });
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-sensitive-multiline]');
+    if (!button) return;
+    const field = button.closest('[data-sensitive-field]').querySelector('[data-sensitive="true"]');
+    if (field.readOnly || field.disabled) return;
+    const multiline = field.tagName !== 'TEXTAREA';
+    if (!multiline && /[\\r\\n]/.test(field.value)) {
+      sensitiveModeError(field, 'Clear the multiline value before switching to single-line entry.');
+      return;
+    }
+    const replacement = setSensitiveMultiline(field, multiline);
+    replacement.setCustomValidity('');
+    delete replacement.dataset.multilineError;
+    clearFieldError(replacement.form, replacement);
+    replacement.focus();
+  });
   function syncSensitiveField(field, replace) {
     field.readOnly = !replace;
     field.required = replace && field.dataset.sensitiveRequired === 'true';
     field.placeholder = replace ? '' : '(encrypted value set)';
+    const multiline = field.closest('[data-sensitive-field]').querySelector('[data-sensitive-multiline]');
+    if (multiline) multiline.disabled = !replace || field.disabled;
     if (replace) return;
     field.value = '';
+    if (field.tagName === 'TEXTAREA') field = setSensitiveMultiline(field, false);
+    field.setCustomValidity('');
+    delete field.dataset.multilineError;
     clearFieldError(field.form, field);
     for (const attr of sensitiveBindingAttrs.get(field) || []) field.removeAttribute(attr);
     sensitiveBindingAttrs.delete(field);
