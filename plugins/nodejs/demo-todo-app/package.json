@@ -41,7 +41,7 @@
   "dependencies": {
     "@bsb/observable-axiom": "^1.0.0",
     "@fastify/cors": "^11.2.0",
-    "@fastify/static": "^10.1.12",
+    "@fastify/static": "^11.0.0",
     "anyvali": "^1.2.0",
     "fastify": "^5.12.8",
     "@bsb/base": "^9.1.11"
