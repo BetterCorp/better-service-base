@@ -147,6 +147,9 @@ export function bindPackageConfig(
   function visit(node: ts.Node): void {
     if (edits.has(node)) return;
     if (ts.isIdentifier(node) && reserved(node.text)) {
+      // A literal key does not read the alias. Shorthand and computed keys do.
+      const parent = node.parent;
+      if ((ts.isPropertyAssignment(parent) || ts.isPropertyAccessExpression(parent)) && parent.name === node) return;
       throw new Error(`Unsupported or ambiguous schema package reference: ${node.text}`);
     }
     ts.forEachChild(node, visit);

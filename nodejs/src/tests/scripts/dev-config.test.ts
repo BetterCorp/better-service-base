@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
+  devChangeAction,
   isDevIgnoredPath,
   readDevConfig,
   resolveDevIgnorePatterns,
@@ -90,5 +91,21 @@ describe('dev config', () => {
     });
 
     assert.strictEqual(isDevIgnoredPath(dir, path.join(dir, 'src', 'generated', 'client.ts')), true);
+  });
+});
+
+describe('dev change handling', () => {
+  const asset = 'src/plugins/service-example/static/icon.svg';
+
+  it('prepares artifacts before restart for manifest changes, even alongside copied assets', () => {
+    assert.strictEqual(devChangeAction(['package.json'], false), 'prepare');
+    assert.strictEqual(devChangeAction(['package.json', asset], true), 'prepare');
+    assert.strictEqual(devChangeAction(['sec-config.yaml', 'package.json'], false), 'prepare');
+  });
+
+  it('keeps the config and static asset shortcuts', () => {
+    assert.strictEqual(devChangeAction(['sec-config.yaml'], false), 'restart');
+    assert.strictEqual(devChangeAction([asset], true), 'skip');
+    assert.strictEqual(devChangeAction(['src/plugins/service-example/index.ts'], false), 'prepare');
   });
 });

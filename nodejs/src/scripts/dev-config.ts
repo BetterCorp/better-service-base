@@ -1,6 +1,17 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+// Paths come from the normalized watcher queue. The manifest contributes to
+// the schema cache key, including when provider pins are added or removed.
+export function devChangeAction(
+  changedPaths: readonly string[], copiedAnyAsset: boolean,
+): 'prepare' | 'restart' | 'skip' {
+  if (changedPaths.includes('package.json')) return 'prepare';
+  if (changedPaths.length && changedPaths.every(file => file === 'sec-config.yaml')) return 'restart';
+  if (!copiedAnyAsset) return 'prepare';
+  return changedPaths.every(file => file.includes('/static/') || file === 'sec-config.yaml') ? 'skip' : 'restart';
+}
+
 export interface BsbDevConfig {
   ignore: string[];
 }

@@ -75,8 +75,15 @@ describe('external config schema data', () => {
         const generate = (input: string) => extractSchemaSource(
           input, 'service-example', 'external', dir, pathToFileURL(base).href, '2.0.0', packages,
         );
-        const generated = generate(source);
+        // Both metadata keys have the same spelling as imported values.
+        const aliases = source.replace(/\bSettings\b/g, 'name').replace(/\bPaths\b/g, 'description');
+        const generated = generate(aliases);
         assert.ok(!generated.includes(provider));
+        for (const expression of ['name', 'description', '{ name }', '{ [name]: true }', 'name.value']) {
+          const extra = `const extra = ${expression};\n`;
+          assert.throws(() => generate(aliases.replace('export const Config', extra + 'export const Config')),
+            /Unsupported or ambiguous schema package reference/);
+        }
         const target = path.join(dir, 'extract.ts');
         fs.writeFileSync(target, generated);
         const { __BSB_SCHEMA_RESULT: result } = await import(pathToFileURL(target).href);
