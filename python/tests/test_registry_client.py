@@ -68,7 +68,7 @@ class _Response:
 
 
 def test_optional_read_sends_configured_registry_token(monkeypatch) -> None:
-    authorization: [REDACTED]
+    authorization: list[str | None] = []
 
     def fake_request(method, url, **kwargs):
         authorization.append(kwargs['headers'].get('Authorization'))
@@ -79,11 +79,11 @@ def test_optional_read_sends_configured_registry_token(monkeypatch) -> None:
 
     registry_client.registry_request('GET', '/plugins')
 
-    assert authorization =[REDACTED]
+    assert authorization == ['Bearer private-read-token']
 
 
 def test_custom_target_does_not_inherit_configured_registry_token(monkeypatch) -> None:
-    authorization: [REDACTED]
+    authorization: list[str | None] = []
 
     def fake_request(method, url, **kwargs):
         authorization.append(kwargs['headers'].get('Authorization'))
@@ -94,13 +94,13 @@ def test_custom_target_does_not_inherit_configured_registry_token(monkeypatch) -
     monkeypatch.setattr(registry_client, 'json_request', fake_request)
 
     registry_client.registry_request('GET', '/plugins', target='https://custom.example')
-    assert authorization =[REDACTED]
+    assert authorization == [None]
 
     with pytest.raises(RuntimeError, match='explicit token'):
         registry_client.registry_request('POST', '/plugins', require_auth=True, target='https://custom.example')
 
-    registry_client.registry_request('POST', '/plugins', require_auth=True, target='https://custom.example', token=[REDACTED]
-    assert authorization[-1] == '[REDACTED]
+    registry_client.registry_request('POST', '/plugins', require_auth=True, target='https://custom.example', token='custom-token')
+    assert authorization[-1] == 'Bearer custom-token'
 
 
 @pytest.mark.parametrize(("manifest_version", "expected"), [("2.4.6", "2.4.6"), (None, "1.2.3")])
@@ -119,7 +119,7 @@ def test_publish_uses_discovered_plugin_version_consistently(tmp_path, monkeypat
     monkeypatch.setattr(registry_client, "build_project", lambda _root: {})
     monkeypatch.setattr(registry_client, "registry_request", lambda method, path, body, **kwargs: requests.append((method, path, body, kwargs)) or {})
 
-    registry_client.publish_plugins(tmp_path, org="acme", token=[REDACTED]
+    registry_client.publish_plugins(tmp_path, org="acme", token="token")
 
     assert len(requests) == 1
     method, path, body, options = requests[0]
@@ -131,7 +131,7 @@ def test_publish_uses_discovered_plugin_version_consistently(tmp_path, monkeypat
     assert options["require_auth"] is True and options["token"] == "token"
 
     requests.clear()
-    registry_client.publish_plugins(tmp_path, target="https://vault.example", org="acme", token=[REDACTED]
+    registry_client.publish_plugins(tmp_path, target="https://vault.example", org="acme", token="token")
     method, path, body, options = requests[0]
     assert (method, path) == ("POST", "/api/plugins/publish")
     assert set(body) == {"org", "name", "version", "language", "metadata", "eventSchema", "package"}
@@ -150,10 +150,10 @@ def test_publish_rejects_documentation_escape_before_upload(tmp_path, monkeypatc
     requests = []
     monkeypatch.setattr(registry_client, "registry_request", lambda *args, **kwargs: requests.append(args) or {})
     with pytest.raises(ValueError, match="within the project"):
-        registry_client.publish_plugins(root, token=[REDACTED]
+        registry_client.publish_plugins(root, token="token")
     assert requests == []
     # Vault uploads omit documentation and must not read its paths at all.
-    registry_client.publish_plugins(root, target="https://vault.example", token=[REDACTED]
+    registry_client.publish_plugins(root, target="https://vault.example", token="token")
     assert len(requests) == 1 and "documentation" not in requests[0][2]
 
 
@@ -171,7 +171,7 @@ def test_publish_multiple_plugins_skips_optional_missing_docs(tmp_path, monkeypa
     requests = []
     monkeypatch.setattr(registry_client, "registry_request", lambda *args, **kwargs: requests.append(args) or {})
 
-    assert len(registry_client.publish_plugins(tmp_path, token=[REDACTED]
+    assert len(registry_client.publish_plugins(tmp_path, token="token")) == 2
     assert [request[2]["name"] for request in requests] == ["service-first", "service-second"]
     assert requests[0][2]["documentation"] == ["Plugin documentation"]
     expected = ["Plugin documentation"] if "present.md" in second_docs else ["Fallback documentation"] if fallback else []
