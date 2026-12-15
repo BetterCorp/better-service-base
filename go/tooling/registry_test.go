@@ -74,7 +74,7 @@ func TestVersionPatternUsesStrictSemVer(t *testing.T) {
 func TestCustomRegistryDoesNotInheritConfiguredToken(t *testing.T) {
 	var authorization string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		authorization = [REDACTED]
+		authorization = r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{}`))
 	}))
@@ -100,7 +100,7 @@ func TestCustomRegistryDoesNotInheritConfiguredToken(t *testing.T) {
 	if _, err := registry.Request(context.Background(), http.MethodGet, "/plugins", nil); err != nil {
 		t.Fatal(err)
 	}
-	if authorization != "[REDACTED] {
+	if authorization != "Bearer custom-token" {
 		t.Fatalf("explicit custom token was not sent: %q", authorization)
 	}
 }
