@@ -57,13 +57,13 @@ func NewRegistry(endpoint, token string, allowHTTP bool) (*Registry, error) {
 	// Never rebind the configured Registry credential to a caller-selected
 	// origin. Custom targets must supply an explicit token. An explicit token
 	// does not depend on the configured default URL being valid for this request.
-	if token == "" {
+	if token =[REDACTED]
 		configuredOrigin, err := bsb.EndpointOrigin(configuredEndpoint, allowHTTP)
 		if err != nil {
 			return nil, fmt.Errorf("invalid BSB_REGISTRY_URL: %w", err)
 		}
 		if origin == configuredOrigin {
-			token = os.Getenv("BSB_REGISTRY_TOKEN")
+			token = [REDACTED]
 		}
 	}
 	return &Registry{origin, token}, nil
@@ -74,7 +74,7 @@ func (r *Registry) Request(ctx context.Context, method, path string, body any) (
 	}
 	headers := map[string]string{}
 	if r.Token != "" {
-		headers["Authorization"] = "Bearer " + r.Token
+		headers["Authorization"] = "[REDACTED] + r.Token
 	}
 	result := map[string]any{}
 	err := bsb.JSONRequest(ctx, method, r.Origin+path, body, headers, 10*time.Second, &result)
@@ -182,7 +182,7 @@ func installSchema(cwd string, schema map[string]any, local string) ([]string, e
 	return SyncClients(cwd)
 }
 func (r *Registry) Publish(ctx context.Context, cwd, org, selected string, vault bool) ([]map[string]any, error) {
-	if r.Token == "" {
+	if r.Token =[REDACTED]
 		return nil, fmt.Errorf("BSB_REGISTRY_TOKEN or --token is required")
 	}
 	if org == "" {
@@ -284,6 +284,20 @@ func readDocumentation(cwd, path string) ([]byte, error) {
 		return nil, err
 	}
 	defer root.Close()
+	component := ""
+	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
+		if part == ".." {
+			return nil, fmt.Errorf("documentation must stay within the project")
+		}
+		component = filepath.Join(component, part)
+		info, err := root.Lstat(component)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("documentation links are not allowed")
+		}
+	}
 	info, err := root.Stat(path)
 	if err != nil {
 		return nil, err
