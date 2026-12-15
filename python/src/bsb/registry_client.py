@@ -12,6 +12,7 @@ from .client_generator import contract_schema_files, generate_clients, generate_
 from .http import json_request, origin
 from .schema_export import build_project, read_project_metadata
 from .versions import EXACT_VERSION
+from .publication_files import read_publication_file
 
 
 REGISTRY_URL = os.environ.get("BSB_REGISTRY_URL", "https://io.bsbcode.dev")
@@ -191,7 +192,6 @@ def publish_plugins(project_root: str | Path, *, target=None, token=None, plugin
     package_name = project_meta.get("name")
     version = str(project_meta.get("version") or "1.0.0")
     readme_path = project_root / "README.md"
-    fallback_docs = readme_path.read_text(encoding="utf-8") if readme_path.exists() else None
     org = org or os.environ.get("BSB_ORG_ID", "_")
     parse_plugin_id(org + "/check")
     published: list[dict[str, Any]] = []
@@ -225,12 +225,13 @@ def publish_plugins(project_root: str | Path, *, target=None, token=None, plugin
             config_schema = plugin_meta["configSchema"]
 
         documentation_contents: list[str] = []
-        for doc_path in plugin_meta.get("documentation", []):
-            full_path = project_root / doc_path
-            if full_path.exists():
-                documentation_contents.append(full_path.read_text(encoding="utf-8"))
-        if not documentation_contents and fallback_docs:
-            documentation_contents.append(fallback_docs)
+        doc_paths = plugin_meta.get("documentation", []) if not target else []
+        if not isinstance(doc_paths, list) or len(doc_paths) > 20:
+            raise ValueError("At most 20 documentation files are allowed")
+        for doc_path in doc_paths:
+            documentation_contents.append(read_publication_file(project_root, doc_path))
+        if not documentation_contents and not target and readme_path.exists():
+            documentation_contents.append(read_publication_file(project_root, "README.md"))
 
         publish_request: dict[str, Any] = {
             "org": org,

@@ -137,3 +137,21 @@ def test_publish_uses_discovered_plugin_version_consistently(tmp_path, monkeypat
     assert set(body) == {"org", "name", "version", "language", "metadata", "eventSchema", "package"}
     assert body["eventSchema"]["pluginId"] == "service-demo"
     assert options["target"] == "https://vault.example"
+
+
+def test_publish_rejects_documentation_escape_before_upload(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    (tmp_path / "private.md").write_text("private fixture")
+    (root / "bsb-plugin.json").write_text(json.dumps({"python": [
+        {"id": "service-demo", "documentation": ["../private.md"]}
+    ]}))
+    monkeypatch.setattr(registry_client, "build_project", lambda _root: {})
+    requests = []
+    monkeypatch.setattr(registry_client, "registry_request", lambda *args, **kwargs: requests.append(args) or {})
+    with pytest.raises(ValueError, match="within the project"):
+        registry_client.publish_plugins(root, token="token")
+    assert requests == []
+    # Vault uploads omit documentation and must not read its paths at all.
+    registry_client.publish_plugins(root, target="https://vault.example", token="token")
+    assert len(requests) == 1 and "documentation" not in requests[0][2]

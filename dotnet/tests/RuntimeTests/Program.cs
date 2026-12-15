@@ -359,6 +359,14 @@ try
     Check((await BsbCli.ReadDocumentation(clientDirectory, new()))[0]!.GetValue<string>().Contains("Usage instructions"), "README fallback missing from publish docs");
     await File.WriteAllTextAsync(Path.Combine(clientDirectory, "plugin.md"), "# Plugin-specific docs");
     Check((await BsbCli.ReadDocumentation(clientDirectory, new() { ["documentation"] = new JsonArray("plugin.md") }))[0]!.GetValue<string>() == "# Plugin-specific docs", "Explicit publish docs ignored");
+    var publishRoot = Path.Combine(clientDirectory, "publish-root");
+    Directory.CreateDirectory(publishRoot);
+    Directory.CreateSymbolicLink(Path.Combine(publishRoot, "linked"), clientDirectory);
+    foreach (var path in new[] { "../plugin.md", Path.Combine(clientDirectory, "plugin.md"), "linked/plugin.md" })
+    {
+        try { await BsbCli.ReadDocumentation(publishRoot, new() { ["documentation"] = new JsonArray(path) }); throw new Exception("Documentation escape accepted"); }
+        catch (ArgumentException) { }
+    }
     var contract = new BSBEventSchemas { OnReturnableEvents = new() {
         ["orders.get"] = new(BSBTypes.Object(new() { ["id"] = BSBTypes.Int32(), ["status"] = BSBTypes.Enum(["open", "closed"]) }), schema, 5) } };
     var portableContract = contract.Export("service-orders", "1.0.0");

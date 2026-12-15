@@ -100,8 +100,21 @@ public static class BsbCli
         var docs = new JsonArray();
         foreach (var path in paths)
         {
+            if (Path.IsPathRooted(path)) throw new ArgumentException("Documentation must stay within the project");
             var fullPath = Path.GetFullPath(path, cwd);
+            var relative = Path.GetRelativePath(Path.GetFullPath(cwd), fullPath);
+            if (relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar) || Path.IsPathRooted(relative))
+                throw new ArgumentException("Documentation must stay within the project");
             if (!File.Exists(fullPath)) throw new ArgumentException($"Public Registry publishing requires documentation; missing {path}. Set Metadata.Documentation or add README.md");
+            // Refuse links in every component, including linked parent directories.
+            var component = Path.GetFullPath(cwd);
+            foreach (var segment in relative.Split(Path.DirectorySeparatorChar))
+            {
+                component = Path.Combine(component, segment);
+                if ((File.GetAttributes(component) & FileAttributes.ReparsePoint) != 0)
+                    throw new ArgumentException("Documentation links are not allowed");
+            }
+            if (new FileInfo(fullPath).Length > 4_000_000) throw new ArgumentException("Documentation exceeds size limit");
             var content = await File.ReadAllTextAsync(fullPath);
             if (string.IsNullOrWhiteSpace(content) || content.Length > 1_000_000) throw new ArgumentException($"Documentation must contain 1 to 1,000,000 characters: {path}");
             docs.Add(content);
