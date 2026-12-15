@@ -100,11 +100,8 @@ public static class BsbCli
         var docs = new JsonArray();
         foreach (var path in paths)
         {
-            var fullPath = Path.GetFullPath(path, cwd);
-            if (!File.Exists(fullPath)) throw new ArgumentException($"Public Registry publishing requires documentation; missing {path}. Set Metadata.Documentation or add README.md");
-            var content = await File.ReadAllTextAsync(fullPath);
-            if (string.IsNullOrWhiteSpace(content) || content.Length > 1_000_000) throw new ArgumentException($"Documentation must contain 1 to 1,000,000 characters: {path}");
-            docs.Add(content);
+            using var handle = PublicationFiles.Open(cwd, path);
+            docs.Add(await PublicationFiles.Read(handle));
         }
         return docs;
     }

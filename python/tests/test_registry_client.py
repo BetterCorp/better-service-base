@@ -137,3 +137,42 @@ def test_publish_uses_discovered_plugin_version_consistently(tmp_path, monkeypat
     assert set(body) == {"org", "name", "version", "language", "metadata", "eventSchema", "package"}
     assert body["eventSchema"]["pluginId"] == "service-demo"
     assert options["target"] == "https://vault.example"
+
+
+def test_publish_rejects_documentation_escape_before_upload(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    (tmp_path / "private.md").write_text("private fixture")
+    (root / "bsb-plugin.json").write_text(json.dumps({"python": [
+        {"id": "service-demo", "documentation": ["../private.md"]}
+    ]}))
+    monkeypatch.setattr(registry_client, "build_project", lambda _root: {})
+    requests = []
+    monkeypatch.setattr(registry_client, "registry_request", lambda *args, **kwargs: requests.append(args) or {})
+    with pytest.raises(ValueError, match="within the project"):
+        registry_client.publish_plugins(root, token="token")
+    assert requests == []
+    # Vault uploads omit documentation and must not read its paths at all.
+    registry_client.publish_plugins(root, target="https://vault.example", token="token")
+    assert len(requests) == 1 and "documentation" not in requests[0][2]
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("second_docs", [["missing.md"], ["missing/child.md", "present.md"], []])
+def test_publish_multiple_plugins_skips_optional_missing_docs(tmp_path, monkeypatch, fallback, second_docs):
+    (tmp_path / "present.md").write_text("Plugin documentation")
+    if fallback:
+        (tmp_path / "README.md").write_text("Fallback documentation")
+    (tmp_path / "bsb-plugin.json").write_text(json.dumps({"python": [
+        {"id": "service-first", "documentation": ["present.md"]},
+        {"id": "service-second", "documentation": second_docs},
+    ]}))
+    monkeypatch.setattr(registry_client, "build_project", lambda _root: {})
+    requests = []
+    monkeypatch.setattr(registry_client, "registry_request", lambda *args, **kwargs: requests.append(args) or {})
+
+    assert len(registry_client.publish_plugins(tmp_path, token="token")) == 2
+    assert [request[2]["name"] for request in requests] == ["service-first", "service-second"]
+    assert requests[0][2]["documentation"] == ["Plugin documentation"]
+    expected = ["Plugin documentation"] if "present.md" in second_docs else ["Fallback documentation"] if fallback else []
+    assert requests[1][2]["documentation"] == expected

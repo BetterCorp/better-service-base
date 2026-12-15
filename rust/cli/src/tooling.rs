@@ -17,6 +17,7 @@ use std::{
     time::Duration,
 };
 use tokio::process::Command;
+use tokio::io::AsyncReadExt;
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -298,7 +299,7 @@ impl RegistryClient {
                 ensure!(paths.len() <= 20, "at most 20 documentation files allowed");
                 let mut docs = Vec::new();
                 for path in paths {
-                    let data = read_bounded(&cwd.join(path), 1000000).await?;
+                    let data = read_documentation(cwd, &path).await?;
                     let text = String::from_utf8(data)?;
                     ensure!(!text.trim().is_empty(), "empty documentation");
                     docs.push(text);
@@ -317,6 +318,56 @@ impl RegistryClient {
         }
         ensure!(!results.is_empty(), "no matching Rust plugins to publish");
         Ok(json!(results))
+    }
+}
+
+async fn read_documentation(cwd: &Path, path: &str) -> Result<Vec<u8>> {
+    let file = crate::publication_files::open_documentation(cwd, path)?;
+    let mut bytes = Vec::new();
+    tokio::fs::File::from_std(file)
+        .take(1000001)
+        .read_to_end(&mut bytes)
+        .await?;
+    ensure!(bytes.len() <= 1000000, "documentation exceeds size limit");
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn documentation_stays_within_project() -> Result<()> {
+        let base = tempfile::tempdir()?;
+        let root = base.path().join("project");
+        tokio::fs::create_dir(&root).await?;
+        tokio::fs::write(root.join("README.md"), b"public docs").await?;
+        tokio::fs::write(base.path().join("outside.md"), b"private fixture").await?;
+        assert_eq!(
+            read_documentation(&root, "README.md").await?,
+            b"public docs"
+        );
+        assert!(read_documentation(&root, "../outside.md").await.is_err());
+        assert!(
+            read_documentation(&root, base.path().join("outside.md").to_str().unwrap())
+                .await
+                .is_err()
+        );
+        assert!(read_documentation(&root, ".").await.is_err());
+        assert!(read_documentation(&root, "missing.md").await.is_err());
+        assert!(read_documentation(&root, "missing/child.md").await.is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(base.path(), root.join("linked"))?;
+            assert!(read_documentation(&root, "linked/outside.md").await.is_err());
+            std::os::unix::fs::symlink("README.md", root.join("internal.md"))?;
+            std::os::unix::fs::symlink("absent.md", root.join("dangling.md"))?;
+            assert!(read_documentation(&root, "internal.md").await.is_err());
+            assert!(read_documentation(&root, "dangling.md").await.is_err());
+        }
+        tokio::fs::write(root.join("large.md"), vec![b'x'; 1000001]).await?;
+        assert!(read_documentation(&root, "large.md").await.is_err());
+        Ok(())
     }
 }
 pub(crate) async fn install_schema(cwd: &Path, schema: &Value, name: &str) -> Result<Vec<PathBuf>> {

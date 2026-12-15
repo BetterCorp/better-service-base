@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -251,10 +252,7 @@ func (r *Registry) Publish(ctx context.Context, cwd, org, selected string, vault
 				if !ok {
 					return nil, fmt.Errorf("invalid documentation filename")
 				}
-				if !filepath.IsAbs(file) {
-					file = filepath.Join(cwd, file)
-				}
-				contents, err := os.ReadFile(file)
+				contents, err := readDocumentation(cwd, file)
 				if err != nil {
 					return nil, err
 				}
@@ -275,4 +273,56 @@ func (r *Registry) Publish(ctx context.Context, cwd, org, selected string, vault
 		return nil, fmt.Errorf("no matching Go plugins to publish")
 	}
 	return results, nil
+}
+
+func readDocumentation(cwd, path string) ([]byte, error) {
+	if !filepath.IsLocal(path) {
+		return nil, fmt.Errorf("documentation must stay within the project")
+	}
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	component := ""
+	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
+		if part == ".." {
+			return nil, fmt.Errorf("documentation must stay within the project")
+		}
+		component = filepath.Join(component, part)
+		info, err := root.Lstat(component)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("documentation links are not allowed")
+		}
+	}
+	info, err := root.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("documentation must be a regular file")
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err = file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("documentation must be a regular file")
+	}
+	contents, err := io.ReadAll(io.LimitReader(file, 1000001))
+	if err != nil {
+		return nil, err
+	}
+	if len(contents) > 1000000 {
+		return nil, fmt.Errorf("documentation exceeds 1000000 bytes")
+	}
+	return contents, nil
 }

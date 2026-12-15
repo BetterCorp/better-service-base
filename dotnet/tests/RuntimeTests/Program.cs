@@ -359,6 +359,40 @@ try
     Check((await BsbCli.ReadDocumentation(clientDirectory, new()))[0]!.GetValue<string>().Contains("Usage instructions"), "README fallback missing from publish docs");
     await File.WriteAllTextAsync(Path.Combine(clientDirectory, "plugin.md"), "# Plugin-specific docs");
     Check((await BsbCli.ReadDocumentation(clientDirectory, new() { ["documentation"] = new JsonArray("plugin.md") }))[0]!.GetValue<string>() == "# Plugin-specific docs", "Explicit publish docs ignored");
+    var publishRoot = Path.Combine(clientDirectory, "publish-root");
+    Directory.CreateDirectory(publishRoot);
+    Directory.CreateSymbolicLink(Path.Combine(publishRoot, "linked"), clientDirectory);
+    await File.WriteAllTextAsync(Path.Combine(publishRoot, "local.md"), "Local documentation");
+    File.CreateSymbolicLink(Path.Combine(publishRoot, "internal.md"), "local.md");
+    File.CreateSymbolicLink(Path.Combine(publishRoot, "dangling.md"), "absent.md");
+    await File.WriteAllTextAsync(Path.Combine(publishRoot, "large.md"), new string('x', 1_000_001));
+    foreach (var path in new[] { "../plugin.md", Path.Combine(clientDirectory, "plugin.md"), "linked/plugin.md", "internal.md", "dangling.md", "missing.md", "missing/child.md", "large.md", "." })
+    {
+        try { await BsbCli.ReadDocumentation(publishRoot, new() { ["documentation"] = new JsonArray(path) }); throw new Exception("Documentation escape accepted"); }
+        catch (ArgumentException) { }
+    }
+    var unicodePath = Path.Combine(publishRoot, "unicode.md");
+    await File.WriteAllBytesAsync(unicodePath, System.Text.Encoding.UTF8.GetBytes(new string('é', 500_000)));
+    Check((await BsbCli.ReadDocumentation(publishRoot, new() { ["documentation"] = new JsonArray("unicode.md") }))[0]!.GetValue<string>().Length == 500_000,
+        "Exact UTF-8 byte limit rejected");
+    await File.WriteAllBytesAsync(unicodePath, System.Text.Encoding.UTF8.GetBytes(new string('é', 500_001)));
+    try { await BsbCli.ReadDocumentation(publishRoot, new() { ["documentation"] = new JsonArray("unicode.md") }); throw new Exception("Oversized UTF-8 documentation accepted"); }
+    catch (ArgumentException) { }
+    if (OperatingSystem.IsLinux())
+    {
+        var replacePath = Path.Combine(publishRoot, "replace.md");
+        await File.WriteAllTextAsync(replacePath, "original documentation");
+        using var pinned = PublicationFiles.Open(publishRoot, "replace.md");
+        File.Move(replacePath, Path.Combine(publishRoot, "original.md"));
+        File.CreateSymbolicLink(replacePath, Path.Combine(clientDirectory, "plugin.md"));
+        Check(await PublicationFiles.Read(pinned) == "original documentation", "Documentation read reopened the replaced path");
+        var growthPath = Path.Combine(publishRoot, "growth.md");
+        await File.WriteAllTextAsync(growthPath, "small");
+        using var growing = PublicationFiles.Open(publishRoot, "growth.md");
+        await File.WriteAllBytesAsync(growthPath, new byte[PublicationFiles.Limit + 1]);
+        try { await PublicationFiles.Read(growing); throw new Exception("Documentation growth after open bypassed byte limit"); }
+        catch (ArgumentException) { }
+    }
     var contract = new BSBEventSchemas { OnReturnableEvents = new() {
         ["orders.get"] = new(BSBTypes.Object(new() { ["id"] = BSBTypes.Int32(), ["status"] = BSBTypes.Enum(["open", "closed"]) }), schema, 5) } };
     var portableContract = contract.Export("service-orders", "1.0.0");
