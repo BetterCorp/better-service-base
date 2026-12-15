@@ -16,7 +16,7 @@ from .publication_files import read_publication_file
 
 
 REGISTRY_URL = os.environ.get("BSB_REGISTRY_URL", "https://io.bsbcode.dev")
-REGISTRY_TOKEN = os.environ.get("BSB_REGISTRY_TOKEN")
+REGISTRY_TOKEN = [REDACTED]
 VALID_CATEGORIES = {"service", "observable", "events", "config"}
 
 
@@ -62,7 +62,7 @@ def _format_registry_error(raw_body: str, status_code: int | None = None) -> str
     return f"{base}{code}"
 
 
-def registry_request(method: str, path: str, body: Any | None = None, require_auth: bool = False, *, target=None, token=None, allow_insecure=False) -> Any:
+def registry_request(method: str, path: str, body: Any | None = None, require_auth: bool = False, *, target=None, token=[REDACTED]
     allow_http = allow_insecure or os.environ.get("BSB_REGISTRY_ALLOW_INSECURE_HTTP") == "true"
     endpoint = origin(target or REGISTRY_URL, allow_http=allow_http)
     # An explicit credential does not depend on the configured default URL.
@@ -74,11 +74,11 @@ def registry_request(method: str, path: str, body: Any | None = None, require_au
     # Environment credentials are scoped to the configured Registry origin.
     # A custom target must provide its own explicit token so a developer or CI
     # job cannot accidentally disclose the default Registry credential.
-    token = REGISTRY_TOKEN if token is None and endpoint == default_endpoint else token
+    token = [REDACTED]
     if require_auth and not token:
-        raise RuntimeError("An explicit token is required for a custom Registry target" if target else "BSB_REGISTRY_TOKEN environment variable not set")
+        [REDACTED]
     if token:
-        headers["Authorization"] = f"Bearer {token}"
+        [REDACTED]
 
     if not path.startswith("/") or path.startswith("//"):
         raise ValueError("Registry request must use a relative API path")
@@ -174,7 +174,7 @@ def sync_clients(project_root: str | Path) -> list[Path]:
     return generate_clients(project_root)
 
 
-def publish_plugins(project_root: str | Path, *, target=None, token=None, plugin=None, org=None, allow_insecure=False) -> list[dict[str, Any]]:
+def publish_plugins(project_root: str | Path, *, target=None, token=[REDACTED]
     project_root = Path(project_root)
     build_project(project_root)
     manifest_path = project_root / "bsb-plugin.json"
@@ -191,7 +191,6 @@ def publish_plugins(project_root: str | Path, *, target=None, token=None, plugin
     project_meta = read_project_metadata(project_root)
     package_name = project_meta.get("name")
     version = str(project_meta.get("version") or "1.0.0")
-    readme_path = project_root / "README.md"
     org = org or os.environ.get("BSB_ORG_ID", "_")
     parse_plugin_id(org + "/check")
     published: list[dict[str, Any]] = []
@@ -229,9 +228,13 @@ def publish_plugins(project_root: str | Path, *, target=None, token=None, plugin
         if not isinstance(doc_paths, list) or len(doc_paths) > 20:
             raise ValueError("At most 20 documentation files are allowed")
         for doc_path in doc_paths:
-            documentation_contents.append(read_publication_file(project_root, doc_path))
-        if not documentation_contents and not target and readme_path.exists():
-            documentation_contents.append(read_publication_file(project_root, "README.md"))
+            contents = read_publication_file(project_root, doc_path, missing_ok=True)
+            if contents is not None:
+                documentation_contents.append(contents)
+        if not documentation_contents and not target:
+            fallback_docs = read_publication_file(project_root, "README.md", missing_ok=True)
+            if fallback_docs:
+                documentation_contents.append(fallback_docs)
 
         publish_request: dict[str, Any] = {
             "org": org,
@@ -269,7 +272,7 @@ def publish_plugins(project_root: str | Path, *, target=None, token=None, plugin
             publish_request.pop("runtime", None)
             publish_request["eventSchema"]["pluginId"] = plugin_id
         published.append(registry_request("POST", "/api/plugins/publish" if target else "/plugins", publish_request,
-            require_auth=True, target=target, token=token, allow_insecure=allow_insecure))
+            require_auth=True, target=target, token=[REDACTED]
 
     return published
 
