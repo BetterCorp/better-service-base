@@ -27,8 +27,9 @@ import {
   type HookName,
   type HookLogger,
 } from './build-hooks.js';
-import { isDevIgnoredPath, resolveDevIgnorePatterns } from './dev-config.js';
+import { devChangeAction, isDevIgnoredPath, resolveDevIgnorePatterns } from './dev-config.js';
 import { STORED_OBSERVABLE_PATTERN } from './source-validation.js';
+import { readSchemaPackages } from './schema-packages.js';
 
 interface PluginInfo {
   name: string;
@@ -235,6 +236,8 @@ function getSchemaInputsHash(plugins: PluginInfo[], coreSchemasHash: string): st
   const packageJsonPath = path.join(CWD, 'package.json');
   if (fs.existsSync(packageJsonPath)) {
     inputs.push(`pkg:${hashFile(packageJsonPath)}`);
+    // Validate pins even on a cache hit. Only selected providers contribute files.
+    inputs.push(...readSchemaPackages(CWD).inputs);
   }
 
   for (const plugin of plugins) {
@@ -298,10 +301,6 @@ function isAssetPath(filePath: string): boolean {
   }
   const ext = path.extname(normalized).toLowerCase();
   return ext !== '.ts' && ext !== '.tsx';
-}
-
-function isStaticAssetPath(filePath: string): boolean {
-  return normalizeChangedPath(filePath).includes('/static/');
 }
 
 function isConfigPath(filePath: string): boolean {
@@ -1048,7 +1047,7 @@ async function prepareGeneratedArtifacts(options: BuildOptions = {}): Promise<Sc
   const changedPaths = options.changedPaths ?? [];
   let coreSchemasHash = getCoreSchemasHash();
   let schemaInputsHash = getSchemaInputsHash(plugins, coreSchemasHash);
-  const runSchemaPipeline = shouldRunSchemaPipeline(options.changedPaths);
+  const runSchemaPipeline = shouldRunSchemaPipeline(options.changedPaths) || cache.schemaInputsHash !== schemaInputsHash;
   const metadataInputsHash = getMetadataInputsHash(plugins);
   const coreSchemasChanged = cache.coreSchemasHash !== coreSchemasHash;
   const shouldSyncCoreSchemas = coreSchemasChanged || !hasGeneratedClients() || !hasGeneratedSchemas();
@@ -1116,7 +1115,7 @@ async function build(options: BuildOptions = {}): Promise<void> {
   // Hook: afterSchemas
   runHook('afterSchemas');
 
-  const runSchemaPipeline = shouldRunSchemaPipeline(options.changedPaths);
+  const runSchemaPipeline = shouldRunSchemaPipeline(options.changedPaths) || cache.schemaInputsHash !== schemaInputsHash;
   const metadataInputsHash = getMetadataInputsHash(plugins);
   const packageChanged = changedPaths.some((filePath) => normalizeChangedPath(filePath) === 'package.json');
   const assetChanged = changedPaths.some(isAssetPath);
@@ -1299,20 +1298,15 @@ async function dev(): Promise<void> {
         info(`Detected changes: ${changedPaths.join(', ')}`);
       }
 
-      const configOnly = changedPaths.length > 0 &&
-        changedPaths.every((filePath) => isConfigPath(filePath));
       const assetOnly = changedPaths.length > 0 &&
         changedPaths.every((filePath) => isAssetPath(filePath) || isConfigPath(filePath));
-      const staticAssetOnly = changedPaths.length > 0 &&
-        changedPaths.every((filePath) => isStaticAssetPath(filePath) || isConfigPath(filePath));
       const sourceCodeChanged = changedPaths.some(isTsSourcePath);
       const copiedAnyAsset = assetOnly
         ? changedPaths.map(copySingleAssetFile).some(Boolean)
         : false;
 
-      if (configOnly) {
-        info('Skipping rebuild (config-only change)');
-      } else if (!assetOnly || !copiedAnyAsset) {
+      const action = devChangeAction(changedPaths, copiedAnyAsset);
+      if (action === 'prepare') {
         runHookDev('beforeSchemas');
         info('Preparing generated artifacts for dev');
         await prepareGeneratedArtifacts({ changedPaths });
@@ -1330,7 +1324,7 @@ async function dev(): Promise<void> {
         info('Skipping TypeScript rebuild (asset/config-only change)');
       }
 
-      if (staticAssetOnly && copiedAnyAsset && !configOnly) {
+      if (action === 'skip') {
         info('Skipping restart (static asset-only change)');
         return;
       }

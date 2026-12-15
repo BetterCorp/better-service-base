@@ -7,6 +7,7 @@ Better Service Base (BSB) is an event-driven microservices framework for Node.js
 
 ## Links
 
+- [Pinned package config schemas](docs/schema-packages.md)
 - GitHub: `https://github.com/BetterCorp/better-service-base/tree/master/nodejs`
 - BSB Registry (package): `https://io.bsbcode.dev/packages/nodejs/@bsb/base`
 

@@ -22,6 +22,8 @@ import * as path from 'path';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
 import { isMainModule, toImportUrl } from '../base/module-runtime.js';
+import { bindPackageConfig } from './schema-package-bindings.js';
+import { readSchemaPackages, type SchemaPackages } from './schema-packages.js';
 
 const CWD = process.cwd();
 
@@ -946,6 +948,7 @@ function extractSchemaSource(
   sourceDir: string,
   bsbBaseImportPath: string,
   packageVersion: string,
+  schemaPackages?: SchemaPackages,
 ): string {
   const classBody = extractPluginClassBody(sourceContent);
   const configBinding = extractStaticSchemaBinding(classBody, 'Config');
@@ -1056,13 +1059,16 @@ function extractSchemaSource(
   }
 
   // Build final output: imports first, then body
-  let outputLines = [...resolvedImports, ...bodyLines];
-  outputLines = pruneUnreferencedSchemaFunctions(outputLines.join('\n')).split('\n');
+  let moduleSource = pruneUnreferencedSchemaFunctions([...resolvedImports, ...bodyLines].join('\n'));
+  if (projectType === 'external' && schemaPackages?.size) {
+    moduleSource = bindPackageConfig(moduleSource, schemaPackages, bsbBaseImportPath, configBinding, eventSchemasBinding);
+  }
   assertSafeSchemaModule(
-    outputLines.join('\n'),
+    moduleSource,
     path.join(sourceDir, '_bsb_extract_input_.ts'),
     new Set(projectType === 'self' ? SELF_SCHEMA_IMPORTS : [bsbBaseImportPath]),
   );
+  const outputLines = moduleSource.split('\n');
 
   // Append the extraction footer
   const exportEventSchemasImport = projectType === 'self'
@@ -1187,6 +1193,7 @@ async function main() {
   const bsbBaseImportPath = projectType === 'external'
     ? resolveBsbBaseEntryImport(CWD)
     : '';
+  const schemaPackages = projectType === 'external' ? readSchemaPackages(CWD).packages : undefined;
 
   if (plugins.length === 0) {
     // eslint-disable-next-line no-console
@@ -1223,6 +1230,7 @@ async function main() {
         pluginDir,
         bsbBaseImportPath,
         packageVersion,
+        schemaPackages,
       );
       const tempFile = path.join(pluginDir, `_bsb_extract_temp_.ts`);
       tempFiles.push(tempFile);
