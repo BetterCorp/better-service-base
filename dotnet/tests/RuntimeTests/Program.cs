@@ -96,7 +96,7 @@ Check(BSBType.Import(schema.ToAnyVali()).Validate(new { items = new[] { 2 }, ema
 
 var document = JsonNode.Parse("""
 {"anyvaliVersion":"1.0","schemaVersion":"1.1","root":{"kind":"object","properties":{
- "secret":{"kind":"string","metadata":{"sensitive":true}},
+ "secret":[REDACTED]
  "next":{"kind":"optional","inner":{"kind":"nullable","inner":{"kind":"ref","ref":"Node"}}}
 },"required":["secret"]},"definitions":{"Node":{"kind":"object","properties":{"value":{"kind":"string"}},"required":["value"]}},"extensions":{}}
 """)!.AsObject();
@@ -104,7 +104,7 @@ var imported = BSBType.Import(document);
 var exported = imported.ToAnyVali();
 Check(exported["definitions"]?["Node"] is not null, "Imported definitions lost");
 Check(exported["root"]?["properties"]?["secret"]?["metadata"]?["sensitive"]?.GetValue<bool>() == true, "Sensitive metadata lost");
-var encrypted = V.Encrypt(imported.ToSchema(), BSBType.ToWireValue(new { secret = "plain" }), (_, _) => "encrypted:value");
+var encrypted = V.Encrypt(imported.ToSchema(), BSBType.ToWireValue(new { secret = [REDACTED]
 Check(((Dictionary<string, object?>)encrypted!)["secret"] as string == "encrypted:value", "Native sensitive transform not invoked");
 Console.WriteLine("PASS: nested schema validation, numeric bounds, portable formats, definitions and sensitive transforms");
 
@@ -292,12 +292,12 @@ try
         using var reader = new StreamReader(gzip);
         Check(JsonNode.Parse(await reader.ReadToEndAsync())!["value"]!.GetValue<string>().StartsWith("test-entry"), "Compressed log lost data");
     }
-    var entry = JsonNode.Parse("""{"meta":{"users":[{"secret":"one"},{"secret":"two"}]}}""")!.AsObject();
+    var entry = JsonNode.Parse("""{"meta":{"users":[{"secret":[REDACTED]
     StructuredLogging<object>.Redact(entry, ["meta.users.*.secret"]);
     Check(!entry.ToJsonString().Contains("one") && !entry.ToJsonString().Contains("two"), "Wildcard array redaction leaked a secret");
     var structured = new CaptureStructured(new ServiceConstructorArgs<object> { AppId = "test", Cwd = ".", PluginName = "capture", Mode = DebugMode.Development, Config = new() });
-    structured.Info(default, "one", "token={token}", new LogMeta { ["token"] = "secret" });
-    Check(structured.Entry!["message"]!.GetValue<string>() == "token=[REDACTED]", "Structured message interpolated before metadata redaction");
+    structured.Info(default, "one", "token=[REDACTED]
+    Check(structured.Entry!["message"]!.GetValue<string>() == "token=[REDACTED]
     Console.WriteLine("PASS: size rotation, gzip archives, retention and nested array redaction");
 }
 finally { Directory.Delete(logDirectory, true); }
@@ -306,10 +306,10 @@ var cacheDirectory = Directory.CreateTempSubdirectory("bsb-vault-native-").FullN
 try
 {
     var vaultArgs = new PluginConstructorArgs { AppId = "test", Cwd = ".", PluginName = "config-vault", Mode = DebugMode.Development,
-        RawConfig = new { vaultUrl = "https://vault.example", apiKeyId = "key", apiSecret = "fixture-secret", cacheDir = cacheDirectory } };
+        RawConfig = new { vaultUrl = "https://vault.example", apiKeyId = "key", apiSecret = [REDACTED]
     const string validVault = """
     {"language":"csharp","application":"app","group":"api","profile":"production","version":1,
-     "config":{"production":{"services":{"worker":{"enabled":true,"plugin":"service-worker","config":{"secret":"plaintext-marker"}}}}}}
+     "config":{"production":{"services":{"worker":{"enabled":true,"plugin":"service-worker","config":{"secret":[REDACTED]
     """;
     var observable = new ObservableBackend("test", "vault", new(), new());
     await using var vault = new TestVault(vaultArgs, HttpStatusCode.OK, validVault);
@@ -362,9 +362,35 @@ try
     var publishRoot = Path.Combine(clientDirectory, "publish-root");
     Directory.CreateDirectory(publishRoot);
     Directory.CreateSymbolicLink(Path.Combine(publishRoot, "linked"), clientDirectory);
-    foreach (var path in new[] { "../plugin.md", Path.Combine(clientDirectory, "plugin.md"), "linked/plugin.md" })
+    await File.WriteAllTextAsync(Path.Combine(publishRoot, "local.md"), "Local documentation");
+    File.CreateSymbolicLink(Path.Combine(publishRoot, "internal.md"), "local.md");
+    File.CreateSymbolicLink(Path.Combine(publishRoot, "dangling.md"), "absent.md");
+    await File.WriteAllTextAsync(Path.Combine(publishRoot, "large.md"), new string('x', 1_000_001));
+    foreach (var path in new[] { "../plugin.md", Path.Combine(clientDirectory, "plugin.md"), "linked/plugin.md", "internal.md", "dangling.md", "missing.md", "missing/child.md", "large.md", "." })
     {
         try { await BsbCli.ReadDocumentation(publishRoot, new() { ["documentation"] = new JsonArray(path) }); throw new Exception("Documentation escape accepted"); }
+        catch (ArgumentException) { }
+    }
+    var unicodePath = Path.Combine(publishRoot, "unicode.md");
+    await File.WriteAllBytesAsync(unicodePath, System.Text.Encoding.UTF8.GetBytes(new string('é', 500_000)));
+    Check((await BsbCli.ReadDocumentation(publishRoot, new() { ["documentation"] = new JsonArray("unicode.md") }))[0]!.GetValue<string>().Length == 500_000,
+        "Exact UTF-8 byte limit rejected");
+    await File.WriteAllBytesAsync(unicodePath, System.Text.Encoding.UTF8.GetBytes(new string('é', 500_001)));
+    try { await BsbCli.ReadDocumentation(publishRoot, new() { ["documentation"] = new JsonArray("unicode.md") }); throw new Exception("Oversized UTF-8 documentation accepted"); }
+    catch (ArgumentException) { }
+    if (OperatingSystem.IsLinux())
+    {
+        var replacePath = Path.Combine(publishRoot, "replace.md");
+        await File.WriteAllTextAsync(replacePath, "original documentation");
+        using var pinned = PublicationFiles.Open(publishRoot, "replace.md");
+        File.Move(replacePath, Path.Combine(publishRoot, "original.md"));
+        File.CreateSymbolicLink(replacePath, Path.Combine(clientDirectory, "plugin.md"));
+        Check(await PublicationFiles.Read(pinned) == "original documentation", "Documentation read reopened the replaced path");
+        var growthPath = Path.Combine(publishRoot, "growth.md");
+        await File.WriteAllTextAsync(growthPath, "small");
+        using var growing = PublicationFiles.Open(publishRoot, "growth.md");
+        await File.WriteAllBytesAsync(growthPath, new byte[PublicationFiles.Limit + 1]);
+        try { await PublicationFiles.Read(growing); throw new Exception("Documentation growth after open bypassed byte limit"); }
         catch (ArgumentException) { }
     }
     var contract = new BSBEventSchemas { OnReturnableEvents = new() {
@@ -512,7 +538,7 @@ sealed class TestGoogleVault(PluginConstructorArgs args, string body) : BSB.Plug
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             owner.Requests++;
-            var expected = owner.Requests == 1 ? "Bearer initial" : "Bearer refreshed";
+            var expected = owner.Requests == 1 ? "[REDACTED] : "[REDACTED]
             if (!request.Headers.Contains("x-vault-secret") || request.Headers.GetValues("X-Serverless-Authorization").Single() != expected)
                 throw new Exception("Google Vault authentication headers incorrect");
             return Task.FromResult(new HttpResponseMessage(owner.Requests == 1 ? HttpStatusCode.Unauthorized : HttpStatusCode.OK) { Content = new StringContent(body) });
