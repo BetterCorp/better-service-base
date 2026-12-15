@@ -401,6 +401,7 @@ dependencies = [
  "anyhow",
  "better-service-base",
  "bsb-rust-builtins",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",
