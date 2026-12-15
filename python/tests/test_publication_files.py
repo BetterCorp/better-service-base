@@ -5,6 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import os
+import stat
+from types import SimpleNamespace
 
 
 spec = importlib.util.spec_from_file_location(
@@ -49,6 +51,15 @@ class PublicationFilesTests(unittest.TestCase):
         for path in ("../outside.md", "../absent.md", str(self.base / "outside.md"), str(self.base / "absent.md"), "linked.md", "linked-dir/outside.md"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 read_publication_file(self.root, path, missing_ok=True)
+
+    def test_windows_anchored_paths_are_rejected_on_every_platform(self):
+        for path in (r"\\outside.md", r"C:\\outside.md", r"C:relative.md"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                read_publication_file(self.root, path, missing_ok=True)
+
+    def test_windows_reparse_points_are_link_boundaries(self):
+        info = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0x400)
+        self.assertTrue(module._is_link_like(info))
 
     def test_oversized_and_non_regular_files(self):
         (self.root / "large.md").write_bytes(b"x" * 1_000_001)
