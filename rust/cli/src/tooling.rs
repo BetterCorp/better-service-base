@@ -106,26 +106,26 @@ mod version_tests {
 
 pub struct RegistryClient {
     origin: Url,
-    token: [REDACTED]
+    token: String,
 }
 impl RegistryClient {
-    pub fn new(endpoint: Option<&str>, token: [REDACTED]
+    pub fn new(endpoint: Option<&str>, token: Option<&str>, allow_http: bool) -> Result<Self> {
         let configured_endpoint =
             std::env::var("BSB_REGISTRY_URL").unwrap_or_else(|_| "https://io.bsbcode.dev".into());
         let endpoint = endpoint.unwrap_or(&configured_endpoint);
         let origin = http::origin(endpoint, allow_http)?;
-        let mut token = [REDACTED]
+        let mut token = token.map(str::to_owned);
         if token.is_none() {
-            let inherit_environment_token = [REDACTED]
+            let inherit_environment_token = endpoint == configured_endpoint
                 || http::origin(&configured_endpoint, allow_http)
                     .is_ok_and(|configured_origin| configured_origin == origin);
             if inherit_environment_token {
-                token = [REDACTED]
+                token = Some(std::env::var("BSB_REGISTRY_TOKEN").unwrap_or_default());
             }
         }
         Ok(Self {
             origin,
-            token: [REDACTED]
+            token: token.unwrap_or_default(),
         })
     }
     async fn request(
@@ -145,7 +145,7 @@ impl RegistryClient {
         if !self.token.is_empty() {
             headers.insert(
                 "authorization",
-                HeaderValue::from_str(&format!("[REDACTED] self.token))?,
+                HeaderValue::from_str(&format!("Bearer {}", self.token))?,
             );
         }
         http::request(
