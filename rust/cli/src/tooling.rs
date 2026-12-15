@@ -17,6 +17,7 @@ use std::{
     time::Duration,
 };
 use tokio::process::Command;
+use tokio::io::AsyncReadExt;
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -105,26 +106,26 @@ mod version_tests {
 
 pub struct RegistryClient {
     origin: Url,
-    token: String,
+    token: [REDACTED]
 }
 impl RegistryClient {
-    pub fn new(endpoint: Option<&str>, token: Option<&str>, allow_http: bool) -> Result<Self> {
+    pub fn new(endpoint: Option<&str>, token: [REDACTED]
         let configured_endpoint =
             std::env::var("BSB_REGISTRY_URL").unwrap_or_else(|_| "https://io.bsbcode.dev".into());
         let endpoint = endpoint.unwrap_or(&configured_endpoint);
         let origin = http::origin(endpoint, allow_http)?;
-        let mut token = token.map(str::to_owned);
+        let mut token = [REDACTED]
         if token.is_none() {
-            let inherit_environment_token = endpoint == configured_endpoint
+            let inherit_environment_token = [REDACTED]
                 || http::origin(&configured_endpoint, allow_http)
                     .is_ok_and(|configured_origin| configured_origin == origin);
             if inherit_environment_token {
-                token = Some(std::env::var("BSB_REGISTRY_TOKEN").unwrap_or_default());
+                token = [REDACTED]
             }
         }
         Ok(Self {
             origin,
-            token: token.unwrap_or_default(),
+            token: [REDACTED]
         })
     }
     async fn request(
@@ -144,7 +145,7 @@ impl RegistryClient {
         if !self.token.is_empty() {
             headers.insert(
                 "authorization",
-                HeaderValue::from_str(&format!("Bearer {}", self.token))?,
+                HeaderValue::from_str(&format!("[REDACTED] self.token))?,
             );
         }
         http::request(
@@ -321,24 +322,14 @@ impl RegistryClient {
 }
 
 async fn read_documentation(cwd: &Path, path: &str) -> Result<Vec<u8>> {
-    ensure!(
-        !Path::new(path).is_absolute()
-            && !Path::new(path)
-                .components()
-                .any(|part| matches!(part, std::path::Component::ParentDir)),
-        "documentation must stay within the project"
-    );
-    let root = tokio::fs::canonicalize(cwd).await?;
-    let file = tokio::fs::canonicalize(root.join(path)).await?;
-    ensure!(
-        file.starts_with(&root),
-        "documentation must stay within the project"
-    );
-    ensure!(
-        tokio::fs::metadata(&file).await?.is_file(),
-        "documentation must be a regular file"
-    );
-    read_bounded(&file, 1000000).await
+    let file = crate::publication_files::open_documentation(cwd, path)?;
+    let mut bytes = Vec::new();
+    tokio::fs::File::from_std(file)
+        .take(1000001)
+        .read_to_end(&mut bytes)
+        .await?;
+    ensure!(bytes.len() <= 1000000, "documentation exceeds size limit");
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -363,10 +354,16 @@ mod publication_tests {
                 .is_err()
         );
         assert!(read_documentation(&root, ".").await.is_err());
+        assert!(read_documentation(&root, "missing.md").await.is_err());
+        assert!(read_documentation(&root, "missing/child.md").await.is_err());
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(base.path(), root.join("linked"))?;
             assert!(read_documentation(&root, "linked/outside.md").await.is_err());
+            std::os::unix::fs::symlink("README.md", root.join("internal.md"))?;
+            std::os::unix::fs::symlink("absent.md", root.join("dangling.md"))?;
+            assert!(read_documentation(&root, "internal.md").await.is_err());
+            assert!(read_documentation(&root, "dangling.md").await.is_err());
         }
         tokio::fs::write(root.join("large.md"), vec![b'x'; 1000001]).await?;
         assert!(read_documentation(&root, "large.md").await.is_err());
