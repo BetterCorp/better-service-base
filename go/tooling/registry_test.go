@@ -28,7 +28,13 @@ func TestDocumentationStaysWithinProject(t *testing.T) {
 	if err := os.Symlink(base, filepath.Join(root, "linked")); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"../outside.md", filepath.Join(base, "outside.md"), "linked/outside.md", "."} {
+	if err := os.Symlink("README.md", filepath.Join(root, "internal.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("absent.md", filepath.Join(root, "dangling.md")); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"../outside.md", filepath.Join(base, "outside.md"), "linked/outside.md", "internal.md", "dangling.md", "missing.md", "missing/child.md", "./../outside.md", "."} {
 		if _, err := readDocumentation(root, path); err == nil {
 			t.Fatalf("accepted documentation escape/non-file: %s", path)
 		}
@@ -68,7 +74,7 @@ func TestVersionPatternUsesStrictSemVer(t *testing.T) {
 func TestCustomRegistryDoesNotInheritConfiguredToken(t *testing.T) {
 	var authorization string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		authorization = r.Header.Get("Authorization")
+		authorization = [REDACTED]
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{}`))
 	}))
@@ -94,7 +100,7 @@ func TestCustomRegistryDoesNotInheritConfiguredToken(t *testing.T) {
 	if _, err := registry.Request(context.Background(), http.MethodGet, "/plugins", nil); err != nil {
 		t.Fatal(err)
 	}
-	if authorization != "Bearer custom-token" {
+	if authorization != "[REDACTED] {
 		t.Fatalf("explicit custom token was not sent: %q", authorization)
 	}
 }
