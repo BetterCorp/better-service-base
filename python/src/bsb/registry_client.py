@@ -16,7 +16,7 @@ from .publication_files import read_publication_file
 
 
 REGISTRY_URL = os.environ.get("BSB_REGISTRY_URL", "https://io.bsbcode.dev")
-REGISTRY_TOKEN = [REDACTED]
+REGISTRY_TOKEN = os.environ.get("BSB_REGISTRY_TOKEN")
 VALID_CATEGORIES = {"service", "observable", "events", "config"}
 
 
@@ -62,7 +62,7 @@ def _format_registry_error(raw_body: str, status_code: int | None = None) -> str
     return f"{base}{code}"
 
 
-def registry_request(method: str, path: str, body: Any | None = None, require_auth: bool = False, *, target=None, token=[REDACTED]
+def registry_request(method: str, path: str, body: Any | None = None, require_auth: bool = False, *, target=None, token=None, allow_insecure=False) -> Any:
     allow_http = allow_insecure or os.environ.get("BSB_REGISTRY_ALLOW_INSECURE_HTTP") == "true"
     endpoint = origin(target or REGISTRY_URL, allow_http=allow_http)
     # An explicit credential does not depend on the configured default URL.
@@ -74,11 +74,11 @@ def registry_request(method: str, path: str, body: Any | None = None, require_au
     # Environment credentials are scoped to the configured Registry origin.
     # A custom target must provide its own explicit token so a developer or CI
     # job cannot accidentally disclose the default Registry credential.
-    token = [REDACTED]
+    token = REGISTRY_TOKEN if token is None and endpoint == default_endpoint else token
     if require_auth and not token:
-        [REDACTED]
+        raise RuntimeError("An explicit token is required for a custom Registry target" if target else "BSB_REGISTRY_TOKEN environment variable not set")
     if token:
-        [REDACTED]
+        headers["Authorization"] = f"Bearer {token}"
 
     if not path.startswith("/") or path.startswith("//"):
         raise ValueError("Registry request must use a relative API path")
@@ -174,7 +174,7 @@ def sync_clients(project_root: str | Path) -> list[Path]:
     return generate_clients(project_root)
 
 
-def publish_plugins(project_root: str | Path, *, target=None, token=[REDACTED]
+def publish_plugins(project_root: str | Path, *, target=None, token=None, plugin=None, org=None, allow_insecure=False) -> list[dict[str, Any]]:
     project_root = Path(project_root)
     build_project(project_root)
     manifest_path = project_root / "bsb-plugin.json"
@@ -272,7 +272,7 @@ def publish_plugins(project_root: str | Path, *, target=None, token=[REDACTED]
             publish_request.pop("runtime", None)
             publish_request["eventSchema"]["pluginId"] = plugin_id
         published.append(registry_request("POST", "/api/plugins/publish" if target else "/plugins", publish_request,
-            require_auth=True, target=target, token=[REDACTED]
+            require_auth=True, target=target, token=token, allow_insecure=allow_insecure))
 
     return published
 
