@@ -1,5 +1,6 @@
 pub mod hosted;
 pub mod tooling;
+mod publication_files;
 
 pub use bsb_rust_builtins::register as register_builtins;
 
