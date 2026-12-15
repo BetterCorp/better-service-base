@@ -12,6 +12,7 @@ import { isoBase64URL } from '@simplewebauthn/server/helpers';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { decryptJson, encryptJson, hashSecret, newId, newToken, createTotpSecret, createTotpUri, verifySecret, verifyTotp, matchingTotpStep } from './crypto.js';
+import { LoginVerification } from './login-verification.js';
 import { VaultStore, type EncryptedRecord } from './store.js';
 import type {
   ApplicationRecord,
@@ -46,6 +47,7 @@ export interface VaultServiceOptions {
   previousMasterKeys?: ReadonlyMap<string, Buffer>;
   setupCode: string;
   publicUrl: string;
+  loginVerificationConcurrency?: number;
   authenticationBudgets?: Partial<Record<'login' | 'runtime' | 'publisher', number>>;
 }
 
@@ -94,7 +96,7 @@ export class VaultService {
   private readonly rpId: string;
   private readonly authenticationBudgets: Record<string, number>;
   private unknownRuntimeAuditBucket: number | undefined;
-  private exhaustedLoginVerificationInFlight = false;
+  private readonly loginVerification: LoginVerification;
 
   constructor(options: VaultServiceOptions) {
     this.store = options.store;
@@ -106,6 +108,7 @@ export class VaultService {
     const publicUrl = new URL(options.publicUrl);
     this.origin = publicUrl.origin;
     this.rpId = publicUrl.hostname;
+    this.loginVerification = new LoginVerification(options.loginVerificationConcurrency);
     this.authenticationBudgets = {
       login: options.authenticationBudgets?.login ?? 200,
       runtime: options.authenticationBudgets?.runtime ?? 10_000,
@@ -257,22 +260,15 @@ export class VaultService {
     const passwordHash = knownPasswordSubject
       ? user!.passwordHash!
       : DUMMY_LOGIN_PASSWORD_HASH;
-    // Always perform exactly one valid scrypt verification after admission so
-    // response timing does not reveal whether an administrator email exists or
-    // whether that account is inactive/passwordless.
-    let ownsExhaustedVerification = false;
-    if (!sharedAdmissionAllowed) {
-      if (this.exhaustedLoginVerificationInFlight) {
-        await this.delayExhaustedLogin(startedAt);
-        throw new Error('Too many authentication attempts; try again later');
-      }
-      this.exhaustedLoginVerificationInFlight = ownsExhaustedVerification = true;
-    }
-    let passwordMatches: boolean;
-    try {
-      passwordMatches = await verifySecret(password, passwordHash);
-    } finally {
-      if (ownsExhaustedVerification) this.exhaustedLoginVerificationInFlight = false;
+    // Real and dummy checks compete for the same slots. A busy service has
+    // not checked credentials, so do not charge a failure to either budget.
+    const passwordMatches = await this.loginVerification.tryRun(
+      !sharedAdmissionAllowed,
+      () => verifySecret(password, passwordHash),
+    );
+    if (passwordMatches === undefined) {
+      if (!sharedAdmissionAllowed) await this.delayExhaustedLogin(startedAt);
+      throw new Error('Too many authentication attempts; try again later');
     }
     if (!user || user.status !== 'active' || !user.passwordHash || !passwordMatches) {
       if (!sharedAdmissionAllowed) await this.rejectExhaustedLogin(attemptKey, startedAt, knownPasswordSubject);
