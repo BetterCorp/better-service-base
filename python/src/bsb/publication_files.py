@@ -1,12 +1,17 @@
 """Read bounded, project-local files intended for public publication."""
 from contextlib import ExitStack
 import errno
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import os
 import stat
 
 
 LIMIT = 1_000_000
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def _is_link_like(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & _REPARSE_POINT)
 
 
 def _check_components(root: Path, parts: tuple[str, ...]) -> os.stat_result:
@@ -15,7 +20,7 @@ def _check_components(root: Path, parts: tuple[str, ...]) -> os.stat_result:
     for part in parts:
         source /= part
         info = source.lstat()
-        if stat.S_ISLNK(info.st_mode):
+        if _is_link_like(info):
             raise ValueError("Documentation links are not allowed")
     return info
 
@@ -33,7 +38,11 @@ def _read_open_file(fd: int) -> str:
 
 def read_publication_file(project_root: str | Path, path: str, *, missing_ok: bool = False) -> str | None:
     root = Path(project_root).resolve(strict=True)
-    if not isinstance(path, str) or Path(path).is_absolute() or ".." in Path(path).parts:
+    candidate_path = Path(path) if isinstance(path, str) else None
+    # Path.is_absolute() misses rooted-without-drive and drive-relative Windows
+    # paths in some Python versions. Reject every platform anchor before joining.
+    if (candidate_path is None or candidate_path.anchor or PureWindowsPath(path).anchor
+            or ".." in candidate_path.parts):
         raise ValueError("Documentation must stay within the project")
     parts = Path(path).parts
     if not parts:
@@ -54,7 +63,12 @@ def read_publication_file(project_root: str | Path, path: str, *, missing_ok: bo
                 # Portable fallback: pin the opened file and compare identity before
                 # reading. Concurrent ancestor changes/ABA are not fully excluded.
                 expected = _check_components(root, parts)
-                fd = os.open(root.joinpath(*parts), flags | getattr(os, "O_NOFOLLOW", 0))
+                candidate = root.joinpath(*parts)
+                try:
+                    candidate.resolve(strict=True).relative_to(root)
+                except ValueError as error:
+                    raise ValueError("Documentation must stay within the project") from error
+                fd = os.open(candidate, flags | getattr(os, "O_NOFOLLOW", 0))
                 stack.callback(os.close, fd)
                 actual = os.fstat(fd)
                 after = _check_components(root, parts)
