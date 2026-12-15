@@ -29,6 +29,7 @@ import {
 } from './build-hooks.js';
 import { isDevIgnoredPath, resolveDevIgnorePatterns } from './dev-config.js';
 import { STORED_OBSERVABLE_PATTERN } from './source-validation.js';
+import { readSchemaPackages } from './schema-packages.js';
 
 interface PluginInfo {
   name: string;
@@ -235,6 +236,8 @@ function getSchemaInputsHash(plugins: PluginInfo[], coreSchemasHash: string): st
   const packageJsonPath = path.join(CWD, 'package.json');
   if (fs.existsSync(packageJsonPath)) {
     inputs.push(`pkg:${hashFile(packageJsonPath)}`);
+    // Validate pins even on a cache hit. Only selected providers contribute files.
+    inputs.push(...readSchemaPackages(CWD).inputs);
   }
 
   for (const plugin of plugins) {
@@ -1048,7 +1051,7 @@ async function prepareGeneratedArtifacts(options: BuildOptions = {}): Promise<Sc
   const changedPaths = options.changedPaths ?? [];
   let coreSchemasHash = getCoreSchemasHash();
   let schemaInputsHash = getSchemaInputsHash(plugins, coreSchemasHash);
-  const runSchemaPipeline = shouldRunSchemaPipeline(options.changedPaths);
+  const runSchemaPipeline = shouldRunSchemaPipeline(options.changedPaths) || cache.schemaInputsHash !== schemaInputsHash;
   const metadataInputsHash = getMetadataInputsHash(plugins);
   const coreSchemasChanged = cache.coreSchemasHash !== coreSchemasHash;
   const shouldSyncCoreSchemas = coreSchemasChanged || !hasGeneratedClients() || !hasGeneratedSchemas();
@@ -1116,7 +1119,7 @@ async function build(options: BuildOptions = {}): Promise<void> {
   // Hook: afterSchemas
   runHook('afterSchemas');
 
-  const runSchemaPipeline = shouldRunSchemaPipeline(options.changedPaths);
+  const runSchemaPipeline = shouldRunSchemaPipeline(options.changedPaths) || cache.schemaInputsHash !== schemaInputsHash;
   const metadataInputsHash = getMetadataInputsHash(plugins);
   const packageChanged = changedPaths.some((filePath) => normalizeChangedPath(filePath) === 'package.json');
   const assetChanged = changedPaths.some(isAssetPath);

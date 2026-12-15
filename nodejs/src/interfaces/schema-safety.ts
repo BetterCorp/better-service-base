@@ -42,7 +42,7 @@ function countSchemaControls(rawNode: Record<string, unknown>, rawValue: unknown
   for (let depth = 0; node && depth <= 64; depth += 1) {
     if (value === undefined && Object.hasOwn(node, 'default')) value = node.default;
     if (node.kind !== 'optional' && node.kind !== 'nullable') break;
-    node = objectValue(node.schema);
+    node = objectValue(node.inner ?? node.schema);
   }
   if (!node) return;
   if (value === undefined && Object.hasOwn(node, 'default')) value = node.default;
