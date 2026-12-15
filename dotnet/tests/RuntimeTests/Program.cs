@@ -96,7 +96,7 @@ Check(BSBType.Import(schema.ToAnyVali()).Validate(new { items = new[] { 2 }, ema
 
 var document = JsonNode.Parse("""
 {"anyvaliVersion":"1.0","schemaVersion":"1.1","root":{"kind":"object","properties":{
- "secret":[REDACTED]
+ "secret":{"kind":"string","metadata":{"sensitive":true}},
  "next":{"kind":"optional","inner":{"kind":"nullable","inner":{"kind":"ref","ref":"Node"}}}
 },"required":["secret"]},"definitions":{"Node":{"kind":"object","properties":{"value":{"kind":"string"}},"required":["value"]}},"extensions":{}}
 """)!.AsObject();
@@ -104,7 +104,7 @@ var imported = BSBType.Import(document);
 var exported = imported.ToAnyVali();
 Check(exported["definitions"]?["Node"] is not null, "Imported definitions lost");
 Check(exported["root"]?["properties"]?["secret"]?["metadata"]?["sensitive"]?.GetValue<bool>() == true, "Sensitive metadata lost");
-var encrypted = V.Encrypt(imported.ToSchema(), BSBType.ToWireValue(new { secret = [REDACTED]
+var encrypted = V.Encrypt(imported.ToSchema(), BSBType.ToWireValue(new { secret = "plain" }), (_, _) => "encrypted:value");
 Check(((Dictionary<string, object?>)encrypted!)["secret"] as string == "encrypted:value", "Native sensitive transform not invoked");
 Console.WriteLine("PASS: nested schema validation, numeric bounds, portable formats, definitions and sensitive transforms");
 
@@ -292,12 +292,12 @@ try
         using var reader = new StreamReader(gzip);
         Check(JsonNode.Parse(await reader.ReadToEndAsync())!["value"]!.GetValue<string>().StartsWith("test-entry"), "Compressed log lost data");
     }
-    var entry = JsonNode.Parse("""{"meta":{"users":[{"secret":[REDACTED]
+    var entry = JsonNode.Parse("""{"meta":{"users":[{"secret":"one"},{"secret":"two"}]}}""")!.AsObject();
     StructuredLogging<object>.Redact(entry, ["meta.users.*.secret"]);
     Check(!entry.ToJsonString().Contains("one") && !entry.ToJsonString().Contains("two"), "Wildcard array redaction leaked a secret");
     var structured = new CaptureStructured(new ServiceConstructorArgs<object> { AppId = "test", Cwd = ".", PluginName = "capture", Mode = DebugMode.Development, Config = new() });
-    structured.Info(default, "one", "token=[REDACTED]
-    Check(structured.Entry!["message"]!.GetValue<string>() == "token=[REDACTED]
+    structured.Info(default, "one", "token={token}", new LogMeta { ["token"] = "secret" });
+    Check(structured.Entry!["message"]!.GetValue<string>() == "token=[REDACTED]", "Structured message interpolated before metadata redaction");
     Console.WriteLine("PASS: size rotation, gzip archives, retention and nested array redaction");
 }
 finally { Directory.Delete(logDirectory, true); }
@@ -306,10 +306,10 @@ var cacheDirectory = Directory.CreateTempSubdirectory("bsb-vault-native-").FullN
 try
 {
     var vaultArgs = new PluginConstructorArgs { AppId = "test", Cwd = ".", PluginName = "config-vault", Mode = DebugMode.Development,
-        RawConfig = new { vaultUrl = "https://vault.example", apiKeyId = "key", apiSecret = [REDACTED]
+        RawConfig = new { vaultUrl = "https://vault.example", apiKeyId = "key", apiSecret = "fixture-secret", cacheDir = cacheDirectory } };
     const string validVault = """
     {"language":"csharp","application":"app","group":"api","profile":"production","version":1,
-     "config":{"production":{"services":{"worker":{"enabled":true,"plugin":"service-worker","config":{"secret":[REDACTED]
+     "config":{"production":{"services":{"worker":{"enabled":true,"plugin":"service-worker","config":{"secret":"plaintext-marker"}}}}}}
     """;
     var observable = new ObservableBackend("test", "vault", new(), new());
     await using var vault = new TestVault(vaultArgs, HttpStatusCode.OK, validVault);
@@ -538,7 +538,7 @@ sealed class TestGoogleVault(PluginConstructorArgs args, string body) : BSB.Plug
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             owner.Requests++;
-            var expected = owner.Requests == 1 ? "[REDACTED] : "[REDACTED]
+            var expected = owner.Requests == 1 ? "Bearer initial" : "Bearer refreshed";
             if (!request.Headers.Contains("x-vault-secret") || request.Headers.GetValues("X-Serverless-Authorization").Single() != expected)
                 throw new Exception("Google Vault authentication headers incorrect");
             return Task.FromResult(new HttpResponseMessage(owner.Requests == 1 ? HttpStatusCode.Unauthorized : HttpStatusCode.OK) { Content = new StringContent(body) });
