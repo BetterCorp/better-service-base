@@ -5,6 +5,7 @@ import * as path from 'node:path';
 
 const SUBPATH = './bsb/config-schemas.json';
 const MAX_BYTES = 1024 * 1024;
+const EXACT_VERSION = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-(?:alpha|beta|rc|dev)\.(?:0|[1-9]\d*))?$/;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const RESERVED = new Set(['constructor', 'prototype', '__proto__', 'default']);
 
@@ -161,7 +162,7 @@ export function readSchemaPackages(root: string): { packages: SchemaPackages; in
       || isBuiltin(id) || ['@bsb/base', 'anyvali', 'node_modules'].includes(id) || packages.has(id)) {
       throw new Error('Invalid or duplicate schema package name');
     }
-    if (typeof pin.version !== 'string' || !/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/.test(pin.version)
+    if (typeof pin.version !== 'string' || !EXACT_VERSION.test(pin.version)
       || typeof pin.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(pin.sha256)) {
       throw new Error(`Expected exact version and SHA-256 for ${id}`);
     }

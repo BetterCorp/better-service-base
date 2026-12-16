@@ -119,7 +119,9 @@ digest below applies only to the example above.
 Use one entry per package and list only the schema exports needed. Each
 provider must be directly installed under the project’s `node_modules`.
 Format 1 accepts scoped or unscoped lowercase package names with letters,
-digits, hyphens and underscores, and exact numeric major.minor.patch versions.
+digits, hyphens and underscores. Pin an exact `X.Y.Z` version, optionally
+followed by `-alpha.N`, `-beta.N`, `-rc.N` or `-dev.N`. Each number must be
+zero or a positive integer without leading zeros. Build metadata is unsupported.
 BSB checks the installed package name, version and literal JSON export.
 Both JSON files must be regular files of at most 1 MiB. Linked packages,
 alternative targets, conditional exports for the data file, URLs and

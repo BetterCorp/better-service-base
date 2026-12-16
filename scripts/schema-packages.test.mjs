@@ -71,6 +71,35 @@ test('reads selected data without a JS entry and preserves nested defaults and o
   assert.deepEqual(f.read().inputs, result.inputs);
 });
 
+test('accepts exact stable and numbered prerelease pins matching the installed version', t => {
+  const f = fixture(t);
+  for (const version of ['0.0.0', '12.3.40', '1.2.3-alpha.0', '1.2.3-beta.1', '1.2.3-rc.12', '1.2.3-dev.3']) {
+    f.provider.version = version;
+    f.pin.version = version;
+    f.install();
+    f.select();
+    assert.ok(f.read().packages.has(id), version);
+  }
+  f.provider.version = '1.2.3-dev.4';
+  f.install();
+  assert.throws(f.read, /identity/);
+});
+
+test('rejects unsupported version formats even when the installed manifest agrees', t => {
+  const f = fixture(t);
+  for (const version of [
+    '1.2', '01.2.3', '1.02.3', '1.2.03', 'v1.2.3', '1.2.3 ', '^1.2.3', '~1.2.3-rc.1',
+    'latest', 'beta', 'file:./settings', '../settings', '1.2.3+build.1', '1.2.3-dev.1+build.1',
+    '1.2.3-alpha', '1.2.3-beta.', '1.2.3-rc.01', '1.2.3-dev.-1', '1.2.3-rc.1.2', '1.2.3-next.1',
+  ]) {
+    f.provider.version = version;
+    f.pin.version = version;
+    f.install();
+    f.select();
+    assert.throws(f.read, /Expected exact version/, version);
+  }
+});
+
 test('checks pins again on reads and changes inputs on a deliberate update', t => {
   const f = fixture(t);
   const old = f.read().inputs;
