@@ -38,7 +38,7 @@
   },
   "dependencies": {
     "@bsb/base": "^9.7.0",
-    "@fastify/cors": "^11.2.0",
+    "@fastify/cors": "^11.4.3",
     "@fastify/multipart": "^10.1.8",
     "@fastify/rate-limit": "^11.2.0",
     "@fastify/static": "^11.0.0",
