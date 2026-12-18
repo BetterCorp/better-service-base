@@ -41,7 +41,7 @@
     "@simplewebauthn/server": "^14.1.0",
     "anyvali": "^1.2.0",
     "h3": "^1.15.4",
-    "pg": "^8.23.0",
+    "pg": "^8.23.1",
     "@bsb/base": "^9.7.0"
   },
   "devDependencies": {
