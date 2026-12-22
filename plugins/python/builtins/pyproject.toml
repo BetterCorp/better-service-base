@@ -11,7 +11,7 @@ description = "Built-in Python plugins for the BSB host"
 requires-python = ">=3.11"
 dependencies = [
   "service-base>=9,<10",
-  "PyYAML>=6.0.3,<7",
+  "PyYAML>=6.0.5,<7",
   "aio-pika>=10.0.1,<11",
   "cryptography>=50.0.1,<51",
   "google-auth[requests]>=2.57.1,<3",

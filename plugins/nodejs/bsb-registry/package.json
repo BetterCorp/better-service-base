@@ -38,13 +38,13 @@
   },
   "dependencies": {
     "@bsb/base": "^9.7.0",
-    "@fastify/cors": "^11.2.0",
-    "@fastify/multipart": "^10.1.8",
-    "@fastify/rate-limit": "^11.2.0",
+    "@fastify/cors": "^11.4.0",
+    "@fastify/multipart": "^10.1.9",
+    "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^11.0.0",
     "@fastify/view": "^12.0.0",
     "anyvali": "^1.2.0",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "handlebars": "^4.7.8",
     "marked": "^18.0.12"
   },
