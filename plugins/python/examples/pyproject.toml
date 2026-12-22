@@ -1,8 +1,10 @@
 [build-system]
-requires = ["setuptools>=68", "wheel", "service-base>=9,<10"]
+requires = ["setuptools>=77.0.3", "wheel", "service-base>=9,<10"]
 build-backend = "setuptools.build_meta"
 
 [project]
+license = "MIT AND (AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial)"
+license-files = ["LICENSE", "LICENSE-MIT"]
 name = "bsb-native-examples"
 version = "1.0.0"
 description = "Native Python BSB example plugins loaded by the BSB host"

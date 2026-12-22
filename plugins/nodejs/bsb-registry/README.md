@@ -165,4 +165,4 @@ These docs are used by the BSB Registry.
 
 ## License
 
-AGPL-3.0-only OR Commercial
+`AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial`

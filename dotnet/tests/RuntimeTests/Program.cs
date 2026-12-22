@@ -400,6 +400,7 @@ try
     portableContract.Events["orders.get"].InputSchema!["root"]!["properties"]!["additionalProperties"] = JsonNode.Parse("""{"kind":"optional","schema":{"kind":"string"}}""");
     portableContract.Events["orders.get"].InputSchema!["root"]!["properties"]!["note"] = JsonNode.Parse("""{"kind":"optional","schema":{"kind":"nullable","schema":{"kind":"string"}}}""");
     var generated = ClientGenerator.Generate(portableContract, "orders");
+    Check(generated.ReplaceLineEndings("\n").Split('\n')[1] == "// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial", "Missing generated client licence");
     Check(generated.Contains("OptionalValue<string?> Note"), "Python wrapper spelling lost optional/nullable client types");
     Check(generated.Contains("OptionalValue<string> AdditionalProperties") && generated.Contains("JsonElement>? AdditionalProperties_"), "Extension data collided with a contract property");
     await File.WriteAllTextAsync(Path.Combine(clientDirectory, "Orders.cs"), generated);

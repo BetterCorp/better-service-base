@@ -12,6 +12,7 @@ RUN dotnet publish dotnet/BetterServiceBase/BetterServiceBase.csproj -c Release 
 FROM ${DOTNET_RUNTIME_IMAGE}
 RUN useradd --create-home --uid 10001 bsb
 COPY --from=build /app/publish /opt/bsb
+COPY LICENSE /opt/bsb/LICENSE
 WORKDIR /home/bsb
 USER bsb
 

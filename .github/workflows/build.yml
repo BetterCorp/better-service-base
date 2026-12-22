@@ -116,6 +116,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check licence metadata and notices
+        run: npm run ws:check-licenses
+
       - name: Check workspace lockfiles
         run: npm run ws:check-lockfiles
 

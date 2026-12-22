@@ -146,6 +146,7 @@ def test_generate_clients_creates_service_client_module(tmp_path: Path) -> None:
     client_path = tmp_path / "src" / "bsb_clients" / "service_demo.py"
     assert client_path in written
     client_code = client_path.read_text(encoding="utf-8")
+    assert client_code.splitlines()[1] == "# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial"
     assert "class DemoClient(ServiceClient):" in client_code
     assert "async def sum(self, payload: DemoClientSumInput, timeout_seconds: float = 4.0" in client_code
     compile(client_code, str(client_path), "exec")
