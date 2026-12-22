@@ -24,6 +24,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 ARG NODE_BASE_IMAGE=betterweb/node:26
+ARG BSB_DEPENDENCIES=dependencies
 
 # Stage 1: Build TypeScript
 FROM ${NODE_BASE_IMAGE} AS builder
@@ -83,8 +84,21 @@ RUN npm pkg set "dependencies.@bsb/base=${BSB_VERSION}"
 RUN if [ -n "$BSB_BUNDLED_PLUGINS" ]; then npm install --omit=dev --save-exact $BSB_BUNDLED_PLUGINS; fi
 RUN rm -f package-lock.json
 
+# Release builds select this stage directly. BuildKit skips the source build.
+FROM ${NODE_BASE_IMAGE} AS packed
+ARG BSB_VERSION
+ARG BSB_PROFILE
+ENV NPM_CONFIG_AUDIT=false NPM_CONFIG_FUND=false
+WORKDIR /build
+COPY package.json package-lock.json ./
+COPY .github/scripts/node-release.mjs ./
+COPY packages/ ./packages/
+RUN node node-release.mjs image "$BSB_PROFILE" && mkdir -p /home/bsb && mv runtime/* /home/bsb/
+
+FROM ${BSB_DEPENDENCIES} AS installed
+
 # Stage 3: Final image
-FROM ${NODE_BASE_IMAGE}
+FROM ${NODE_BASE_IMAGE} AS node
 
 RUN mkdir -p /mnt /mnt/plugins /mnt/temp /home/bsb/.bsb
 
@@ -109,10 +123,16 @@ COPY nodejs/entrypoint.js /home/bsb/entrypoint.js
 COPY nodejs/plugin-watcher.js /home/bsb/plugin-watcher.js
 COPY nodejs/LICENSE /home/bsb/LICENSE
 
-COPY --from=dependencies /home/bsb/package.json /home/bsb/package.json
-COPY --from=dependencies /home/bsb/node_modules /home/bsb/node_modules
+COPY --from=installed /home/bsb/package.json /home/bsb/package.json
+COPY --from=installed /home/bsb/node_modules /home/bsb/node_modules
 
 RUN sh /home/bsb/sync-permissions.sh
 
 ENTRYPOINT [ "/home/bsb/entrypoint.sh" ]
 CMD -
+
+FROM node AS node-vault
+EXPOSE 8080
+
+# Retain the default target for local source builds.
+FROM node AS standalone
