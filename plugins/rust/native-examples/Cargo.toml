@@ -2,6 +2,7 @@
 name = "bsb-native-examples"
 version = "1.0.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 bsb = { package = "better-service-base", path = "../../../rust" }

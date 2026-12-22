@@ -11,7 +11,7 @@ See [repository layout and build outputs](docs/repository-layout.md) for framewo
 `#Sales pitch`
 
 ## Source/Github  
-[![GitHub](https://img.shields.io/badge/license-AGPL--3.0_/_Commercial-orange)](https://github.com/BetterCorp/better-service-base) 
+[![GitHub](https://img.shields.io/badge/license-AGPL--3.0--or--later_/_Commercial-orange)](https://github.com/BetterCorp/better-service-base)
 [![GitHub Repo stars](https://img.shields.io/github/stars/BetterCorp/better-service-base)](https://github.com/BetterCorp/better-service-base) 
 [![GitHub issues](https://img.shields.io/github/issues-raw/BetterCorp/better-service-base)](https://github.com/BetterCorp/better-service-base/issues) 
 [![GitHub pull requests](https://img.shields.io/github/issues-pr-raw/BetterCorp/better-service-base)](https://github.com/BetterCorp/better-service-base/pulls)  
@@ -24,13 +24,13 @@ See [repository layout and build outputs](docs/repository-layout.md) for framewo
 [![FOSSA Status](https://app.fossa.com/api/projects/git%2Bgithub.com%2FBetterCorp%2Fbetter-service-base.svg?type=shield&issueType=security)](https://app.fossa.com/projects/git%2Bgithub.com%2FBetterCorp%2Fbetter-service-base?ref=badge_shield&issueType=security)
 
 ## Container/Docker 
-[![GitHub](https://img.shields.io/badge/license-AGPL--3.0_/_Commercial-orange)](https://github.com/BetterCorp/better-service-base) 
+[![GitHub](https://img.shields.io/badge/license-AGPL--3.0--or--later_/_Commercial-orange)](https://github.com/BetterCorp/better-service-base)
 [![Docker Image Size](https://img.shields.io/docker/image-size/betterweb/service-base/latest)](https://hub.docker.com/r/betterweb/service-base) 
 [![Docker Pulls](https://img.shields.io/docker/pulls/betterweb/service-base)](https://hub.docker.com/r/betterweb/service-base) 
 [![Docker Image Version (latest semver)](https://img.shields.io/docker/v/betterweb/service-base?sort=semver)](https://hub.docker.com/r/betterweb/service-base) 
 
 ## NodeJS
-[![GitHub](https://img.shields.io/badge/license-AGPL--3.0_/_Commercial-orange)](https://github.com/BetterCorp/better-service-base) 
+[![GitHub](https://img.shields.io/badge/license-AGPL--3.0--or--later_/_Commercial-orange)](https://github.com/BetterCorp/better-service-base)
 [![codecov](https://codecov.io/gh/BetterCorp/better-service-base/branch/master/graph/badge.svg)](https://codecov.io/gh/BetterCorp/better-service-base) 
 [![node-current (scoped)](https://img.shields.io/node/v/@bsb/base)](https://www.npmjs.com/package/@bsb/base)
 [![npm](https://img.shields.io/npm/dt/@bsb/base)](https://www.npmjs.com/package/@bsb/base)
@@ -78,24 +78,30 @@ See [Getting Started](https://bsbcode.dev/GettingStarted/) for more details
 
 ## License
 
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as published
-by the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+BetterCorp offers the BSB runtimes, tools, plugins and generated client code under
+`AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial`. See [LICENSE](LICENSE).
 
-Alternatively, you may obtain a commercial license for this program. 
-The commercial license allows you to use the Program in a closed-source manner, 
-including the right to create derivative works that are not subject to the terms 
-of the AGPL. 
+The AGPL permits commercial use. If you distribute a covered work, follow its
+source and notice requirements. If you modify BSB and users interact with the
+modified version remotely over a network, section 13 requires you to offer
+those users its corresponding source at no charge. Contact
+[BetterCorp](https://www.bettercorp.dev/) for a separate agreement if you
+need to keep covered changes private.
 
-To obtain a commercial license, please contact the copyright holders at 
-https://www.bettercorp.dev. The terms and conditions of the commercial license 
-will be provided upon request.
+### Documentation and examples
 
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU Affero General Public License for more details.
+The [MIT licence](LICENSE-MIT) covers the original docs website, tutorial snippets,
+example contracts, demo applications and hand-written examples in this repository.
+This includes the Node.js demo and sample services, native example projects and
+the Rust example under the built-in plugins. Keep the MIT notice when reusing them.
 
-You should have received a copy of the GNU Affero General Public License
-along with this program. If not, see <https://www.gnu.org/licenses/>.
+The MIT grant covers the example source. BSB libraries and generated client code
+keep their own terms, including when a demo bundles them. Check the terms of
+the combined work before distributing it. Schema inputs and third-party
+materials retain their own licences.
+
+### Branding
+
+Copyright © 2016–2026 BetterCorp (PTY) Ltd. All rights reserved for BetterCorp
+and BSB logos and brand artwork. The software and documentation licences grant
+no trademark rights. Third-party marks belong to their respective owners.

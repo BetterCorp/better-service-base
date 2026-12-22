@@ -79,7 +79,7 @@ default: # this is the deployment profile
   "bsb": {}
 }
 ```
-Make sure there is a license defined otherwise default to: `(AGPL-3.0-only OR Commercial)`
+Declare your own plugin licence. BetterCorp BSB packages use `AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial`.
 6. Guard the package root `src/index.ts` against direct execution:
 ```ts
 import { guardBsbEntrypoint } from "@bsb/base";

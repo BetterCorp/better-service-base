@@ -1,8 +1,10 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
+license = "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial"
+license-files = ["LICENSE"]
 name = "bsb-python-builtins"
 version = "9.1.11"
 description = "Built-in Python plugins for the BSB host"

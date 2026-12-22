@@ -32,7 +32,7 @@
     "observable",
     "events"
   ],
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "MIT",
   "author": {
     "name": "BetterCorp (PTY) Ltd",
     "email": "ninja@bettercorp.dev",
@@ -48,7 +48,6 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "rimraf": "^6.1.4",
     "typescript": "^7.0.2"
   },
   "homepage": "https://io.bsbcode.dev/packages/nodejs/@bsb/demo-todo-app",

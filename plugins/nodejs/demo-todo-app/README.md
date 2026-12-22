@@ -354,7 +354,7 @@ This doc is used by the BSB Registry.
 
 ## License
 
-(AGPL-3.0-only OR Commercial)
+MIT for the demo source. BSB runtime and generated client code retain their own licences.
 
 ## Contributing
 

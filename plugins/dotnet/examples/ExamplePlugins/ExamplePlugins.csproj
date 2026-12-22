@@ -14,6 +14,7 @@
     <ProjectReference Include="../../../../dotnet/BSB/BSB.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../../../dotnet/BetterServiceBase/BetterServiceBase.csproj" ReferenceOutputAssembly="false" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <None Include="../../../../LICENSE-MIT" Pack="true" PackagePath="/" />
     <ExampleContract Include="../../../contracts/examples/*.json" />
     <EmbeddedResource Include="@(ExampleContract)" LogicalName="Contracts.%(Filename).json" />
     <EmbeddedResource Include="../../../../plugins/nodejs/demo-todo-app/src/plugins/service-demo-todo/static/*" LogicalName="Static.%(Filename)%(Extension)" />
