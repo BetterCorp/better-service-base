@@ -23,6 +23,40 @@ npm run dev          # starts with sec-config.yaml
 
 Web UI: `http://localhost:3210` with `sec-config.yaml`; the UI schema default used by `sec-config.minimal.yaml` is `3200`.
 
+## Registry service image
+
+The BSB release workflow builds `node-registry-VERSION` for Linux amd64 and arm64.
+It installs the exact release archives for `@bsb/base`, `@bsb/config-vault`,
+`@bsb/observable-axiom` and `@bsb/registry`. The registry package provides both
+the storage service and the HTTP API and UI. The image contains no BetterPortal
+application. Use `code.bettercorp.dev/bettercorp/service-base` or
+`betterweb/service-base` with the verified multi-platform manifest digest.
+
+Mount persistent storage at `/mnt/temp`. The supplied configuration serves
+port 3210 and requires authentication for writes. Keep the port private until
+access controls are configured. Mount a site-specific configuration read-only
+at `/home/bsb/sec-config.yaml` to replace the defaults. Match the existing
+database and upload paths, authentication settings and plugin identities.
+Set `BSB_REGISTRY_HEALTH_PORT` when changing the configured HTTP port.
+The image checks `/health`. Verify catalog reads separately.
+
+### Upgrading file storage
+
+1. Record the current image digest, routing, configuration and storage paths.
+   Stop writes before the final snapshot. Keep a restorable copy of the
+   complete volume and config, including any other services sharing it.
+2. Stage the new digest privately on a separate restored volume. Run one
+   writer per file database. The first list operation builds
+   `registry-index-v1.json` if missing. Compare package versions, permissions,
+   ownership and file counts with the snapshot before and after restart.
+3. Check both authenticated and anonymous reads and a synthetic publication
+   with the full licence expression. Keep unrelated routes on their existing
+   services. Switch only the registry route after verification.
+4. Verify the public endpoint before retrying failed registration jobs.
+   For rollback, stop new writes, preserve any changes made since the
+   snapshot, and restore the old digest, matching data and configuration
+   together before restoring traffic.
+
 ## Docker Packaging For BSB
 
 This project includes `Dockerfile` to build and package the registry as a BSB plugin repository artifact.
