@@ -144,6 +144,30 @@ Built-in plugin types include: `config-*`, `observable-*`, `events-*`, `service-
 - `npm run generate-plugin-json`: Generate plugin metadata in `lib/schemas/`
 - `npm run list-plugin-search-paths`: Print the packages/plugins visible to BSB, including package versions, plugin types, paths, and config-reference snippets; runs automatically during `build` and `build-release`
 
+### Temporary TypeDoc patch
+
+TypeDoc 0.28.20 calls `matchOne()`, which minimatch 11 removed. Before
+`npm run generate-docs`, the `pregenerate-docs` script runs `patch-package`
+to apply `patches/typedoc+0.28.20.patch` from the repository root. This
+backports [TypeDoc PR #3177](https://github.com/TypeStrong/typedoc/pull/3177)
+for directory traversal. Production installs do not run the patch.
+
+Once the PR is merged and a TypeDoc release includes the fix, test that
+release without the workaround. Remove the patch and `patch-package` together
+when the following checks pass.
+
+1. Update TypeDoc in `nodejs/package.json` and remove the `pregenerate-docs`
+   script and the `patch-package` dev dependency. Keep the `generate-docs` command.
+2. Delete `patches/typedoc+0.28.20.patch` and remove only the
+   `typedoc@0.28.20` override from the root `package.json`.
+3. From the repository root, run `npm install --package-lock-only`, `npm ci`
+   and `npm ls typedoc minimatch --all`. If npm retained an invalid resolution,
+   run `npm update minimatch --package-lock-only`, review the lockfile diff
+   and repeat the clean install and dependency check.
+4. Run `npm run build --workspace nodejs`. Verify that the tests pass and
+   `nodejs/docs.json` still documents the public API from `src/index.ts`.
+   Commit the refreshed lockfile with the cleanup.
+
 ### Docker
 Multi-stage build produces a minimal runtime image:
 - Primary published image: `code.bettercorp.dev/bettercorp/service-base:node`

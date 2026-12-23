@@ -28,6 +28,9 @@
     },
     "test-exclude": {
       "minimatch": "11.0.10"
+    },
+    "typedoc@0.28.20": {
+      "minimatch": "11.0.10"
     }
   },
   "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial"
