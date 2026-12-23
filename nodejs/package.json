@@ -2,7 +2,7 @@
   "name": "@bsb/base",
   "version": "9.1.11",
   "type": "module",
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "author": {
     "name": "BetterCorp (PTY) Ltd",
     "email": "ninja@bettercorp.dev",
@@ -37,6 +37,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
+    "pregenerate-docs": "cd .. && patch-package --error-on-fail --error-on-warn",
     "generate-docs": "typedoc --json ./docs.json --tsconfig ./tsconfig-release.json  --cacheBust src/index.ts",
     "dev": "node --import tsx src/dev.ts",
     "start": "node lib/cli.js",
@@ -97,11 +98,11 @@
     "cross-env": "^10.1.0",
     "eslint": "^10.15.0",
     "mocha": "^12.0.0",
+    "patch-package": "8.0.1",
     "rimraf": "^6.1.4",
-    "ts-morph": "^28.0.0",
     "ts-node": "^10.9.2",
     "tsx": "^4.23.15",
-    "typedoc": "^0.28.16"
+    "typedoc": "0.28.20"
   },
   "dependencies": {
     "anyvali": "^1.2.0",

@@ -14,6 +14,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && useradd --create-home --uid 1000 bsb
 WORKDIR /home/bsb
 COPY --from=builder /build/target/release/bsb /usr/local/bin/bsb
+COPY rust/LICENSE /home/bsb/LICENSE
 USER bsb
 ENV BSB_MODE=production BSB_CONTAINER=true
 ENTRYPOINT ["bsb"]

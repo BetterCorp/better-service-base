@@ -366,6 +366,6 @@ If port 514 is already in use:
 
 ## License
 
-(AGPL-3.0-only OR Commercial)
+`AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial`
 
 See the [LICENSE](../LICENSE) file for details.

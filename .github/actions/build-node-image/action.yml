@@ -1,0 +1,63 @@
+name: Stage Node image
+description: Assemble and verify a release OCI archive without pushing
+inputs:
+  profile:
+    required: true
+    description: node or node-vault
+  username:
+    description: Forgejo username for tagged releases
+  token:
+    description: Forgejo token for tagged releases
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        pattern: package-core-*
+        merge-multiple: true
+        path: packages
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      if: inputs.profile == 'node-vault'
+      with:
+        pattern: package-extra-*
+        merge-multiple: true
+        path: packages
+    - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      with:
+        platforms: arm64
+    - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+    - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+      if: github.event_name != 'pull_request'
+      with:
+        registry: code.bettercorp.dev
+        username: ${{ inputs.username }}
+        password: ${{ inputs.token }}
+    - shell: bash
+      env:
+        PROFILE: ${{ inputs.profile }}
+        NODE_IMAGE: ${{ github.event_name == 'pull_request' && 'betterweb/node:26' || 'code.bettercorp.dev/bettercorp/docker-node:26' }}
+      run: |
+        docker buildx build --platform linux/amd64,linux/arm64 --file nodejs/Dockerfile \
+          --build-arg NODE_BASE_IMAGE="$NODE_IMAGE" --build-arg BSB_VERSION \
+          --build-arg BSB_DEPENDENCIES=packed --build-arg BSB_PROFILE="$PROFILE" \
+          --target "$PROFILE" --provenance=false --output type=oci,dest="$RUNNER_TEMP/image.tar" .
+        cd "$RUNNER_TEMP"
+        if ! command -v skopeo; then sudo apt-get update && sudo apt-get install -y skopeo; fi
+        skopeo inspect --raw oci-archive:image.tar > manifest.json
+        jq -e '([.manifests[].platform.architecture] | sort) == ["amd64","arm64"]' manifest.json
+        skopeo copy --override-arch amd64 oci-archive:image.tar docker-daemon:bsb:smoke
+        docker run --rm --entrypoint sh bsb:smoke -ec '
+          sh -n entrypoint.sh
+          npm ls --omit=dev --all >/dev/null
+          npm run plugins | grep -F "package: @bsb/config-vault@'"$BSB_VERSION"'"
+        '
+        sha256sum image.tar manifest.json > SHA256SUMS
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: image-${{ inputs.profile }}
+        path: |
+          ${{ runner.temp }}/image.tar
+          ${{ runner.temp }}/manifest.json
+          ${{ runner.temp }}/SHA256SUMS
+        compression-level: 0
+        if-no-files-found: error

@@ -51,348 +51,157 @@ jobs:
             echo "npm-tag=latest" >> "$GITHUB_OUTPUT"
           fi
 
-  nodejs:
-    name: Node.js
-    needs: [prepare]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build --workspace nodejs
-
-      - name: Test
-        run: npm run test --workspace nodejs
-
-      - name: Set version
-        working-directory: nodejs
-        run: npm version ${{ needs.prepare.outputs.version }} --allow-same-version --no-git-tag-version
-
-      - name: Upload package artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: nodejs-package
-          path: |
-            nodejs
-            !nodejs/node_modules
-            !nodejs/src
-            !nodejs/junit.json
+  node-artifacts:
+    needs: prepare
+    uses: ./.github/workflows/node-artifacts.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+    secrets:
+      BC_CODE_USER: ${{ secrets.BC_CODE_USER }}
+      BC_CODE_PACKAGE_TOKEN: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}
 
   nodejs-publish:
-    name: Node.js Publish
-    needs: [nodejs, prepare]
+    name: Publish Node base
+    needs: [prepare, node-artifacts]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    env:
+      BSB_VERSION: ${{ needs.prepare.outputs.version }}
+      NPM_TAG: ${{ needs.prepare.outputs.npm-tag }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-
-      - name: Download package artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: nodejs-package
-          path: nodejs
-
-      - name: Publish to npm
-        working-directory: nodejs
-        run: |
-          if npm view "@bsb/base@${{ needs.prepare.outputs.version }}" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "@bsb/base@${{ needs.prepare.outputs.version }} is already published; skipping npm publish"
-          else
-            npm publish --tag ${{ needs.prepare.outputs.npm-tag }} --access public --provenance
-          fi
-
-      - name: Wait for the base package tarball
-        env:
-          BSB_VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash .github/scripts/wait-for-npm-package.sh @bsb/base "$BSB_VERSION"
-
-  nodejs-tests:
-    name: Node.js Tests Package
-    needs: [nodejs, prepare]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build base
-        run: npm run build-release --workspace nodejs
-
-      - name: Build
-        run: npm run build --workspace tests/nodejs
-
-      - name: Set version
-        working-directory: tests/nodejs
-        run: npm version ${{ needs.prepare.outputs.version }} --allow-same-version --no-git-tag-version
-
-      - name: Upload package artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: nodejs-tests-package
-          path: |
-            tests/nodejs
-            !tests/nodejs/node_modules
-            !tests/nodejs/src
-
-  nodejs-tests-publish:
-    name: Node.js Tests Package Publish
-    needs: [nodejs-tests, prepare]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-
-      - name: Download package artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: nodejs-tests-package
-          path: tests/nodejs
-
-      - name: Publish to npm
-        working-directory: tests/nodejs
-        run: |
-          if npm view "@bsb/tests@${{ needs.prepare.outputs.version }}" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "@bsb/tests@${{ needs.prepare.outputs.version }} is already published; skipping npm publish"
-          else
-            npm publish --tag ${{ needs.prepare.outputs.npm-tag }} --access public --provenance
-          fi
-
-  nodejs-plugin-list:
-    name: Node.js Plugin List
-    needs: [prepare]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    outputs:
-      matrix: ${{ steps.plugins.outputs.matrix }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Find public plugin packages
-        id: plugins
-        run: |
-          node <<'NODE' > /tmp/nodejs-plugin-matrix.json
-          const fs = require('node:fs');
-          const path = require('node:path');
-          const root = path.join(process.cwd(), 'plugins', 'nodejs');
-          const include = fs.readdirSync(root, { withFileTypes: true })
-            .filter((entry) => entry.isDirectory())
-            .map((entry) => {
-              const dir = path.join('plugins', 'nodejs', entry.name);
-              const packagePath = path.join(process.cwd(), dir, 'package.json');
-              if (!fs.existsSync(packagePath)) return null;
-              const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
-              if (pkg.private === true) return null;
-              const artifact = `nodejs-plugin-${pkg.name.replace(/^@/, '').replace(/[^a-zA-Z0-9._-]+/g, '-')}`;
-              return { workspace: dir, name: pkg.name, artifact };
-            })
-            .filter(Boolean);
-          console.log(JSON.stringify({ include }));
-          NODE
-          {
-            echo 'matrix<<EOF'
-            cat /tmp/nodejs-plugin-matrix.json
-            echo EOF
-          } >> "$GITHUB_OUTPUT"
-
-  nodejs-plugins:
-    name: Node.js Plugin ${{ matrix.name }}
-    needs: [nodejs, nodejs-plugin-list, prepare]
-    if: ${{ fromJson(needs.nodejs-plugin-list.outputs.matrix).include[0] != null }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJson(needs.nodejs-plugin-list.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Sync workspace versions
-        run: npm run ws:version -- ${{ needs.prepare.outputs.version }}
-
-      - name: Build base CLI
-        run: npm run build-release --workspace nodejs
-
-      - name: Link workspace bins
-        run: |
-          chmod +x nodejs/lib/cli.js nodejs/lib/scripts/bsb-plugin-cli.js nodejs/lib/scripts/bsb-client-cli.js
-          for bin in bsb:lib/cli.js bsb-plugin-cli:lib/scripts/bsb-plugin-cli.js bsb-client-cli:lib/scripts/bsb-client-cli.js; do
-            name="${bin%%:*}"
-            target="../../nodejs/${bin#*:}"
-            ln -sf "$target" "node_modules/.bin/$name"
-          done
-
-      - name: Set plugin version
-        run: npm pkg set version=${{ needs.prepare.outputs.version }} --workspace "${{ matrix.workspace }}"
-
-      - name: Build plugin dependencies
-        if: ${{ matrix.name == '@bsb/config-vault-google' }}
-        run: npm run build --workspace plugins/nodejs/config-vault
-
-      - name: Build plugin
-        run: npm run build --workspace "${{ matrix.workspace }}"
-
-      - name: Upload package artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ${{ matrix.artifact }}
-          path: |
-            ${{ matrix.workspace }}
-            !${{ matrix.workspace }}/node_modules
-            !${{ matrix.workspace }}/src
+          name: package-core-base
+          path: packages
+      - run: bash .github/scripts/publish-release-package.sh base
 
   nodejs-plugin-publish:
-    name: Node.js Plugin Publish ${{ matrix.name }}
-    needs: [nodejs, nodejs-plugin-list, nodejs-plugins, prepare]
-    if: ${{ fromJson(needs.nodejs-plugin-list.outputs.matrix).include[0] != null }}
+    name: Publish @bsb/${{ matrix.package }}
+    needs: [prepare, node-artifacts, nodejs-publish]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(needs.nodejs-plugin-list.outputs.matrix) }}
+      matrix:
+        package: ${{ fromJSON(needs.node-artifacts.outputs.publish) }}
+    env:
+      BSB_VERSION: ${{ needs.prepare.outputs.version }}
+      NPM_TAG: ${{ needs.prepare.outputs.npm-tag }}
+      PACKAGE: ${{ matrix.package }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download base package artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: nodejs-package
-          path: nodejs
-
-      - name: Download plugin package artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.workspace }}
-
-      - name: Link workspace bins
-        run: |
-          chmod +x nodejs/lib/cli.js nodejs/lib/scripts/bsb-plugin-cli.js nodejs/lib/scripts/bsb-client-cli.js
-          for bin in bsb:lib/cli.js bsb-plugin-cli:lib/scripts/bsb-plugin-cli.js bsb-client-cli:lib/scripts/bsb-client-cli.js; do
-            name="${bin%%:*}"
-            target="../../nodejs/${bin#*:}"
-            ln -sf "$target" "node_modules/.bin/$name"
-          done
-
-      - name: Publish plugin to npm
-        run: |
-          if npm view "${{ matrix.name }}@${{ needs.prepare.outputs.version }}" version --registry https://registry.npmjs.org >/dev/null 2>&1; then
-            echo "${{ matrix.name }}@${{ needs.prepare.outputs.version }} is already published; skipping npm publish"
-          else
-            npm publish --workspace "${{ matrix.workspace }}" --tag "${{ needs.prepare.outputs.npm-tag }}" --access public --provenance
-          fi
-
-      - name: Wait for the plugin tarball
-        env:
-          PACKAGE_NAME: ${{ matrix.name }}
-          BSB_VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash .github/scripts/wait-for-npm-package.sh "$PACKAGE_NAME" "$BSB_VERSION"
-
-      - name: Publish plugin to BSB registry
-        continue-on-error: true
-        env:
-          BSB_REGISTRY_TOKEN: ${{ secrets.BSB_REGISTRY_TOKEN }}
-        run: npm run publish:client --workspace "${{ matrix.workspace }}"
+          pattern: package-*
+          merge-multiple: true
+          path: packages
+      - run: bash .github/scripts/publish-release-package.sh "$PACKAGE"
 
   registry-core-plugins:
-    name: Publish Core BSB Registry Plugins
-    needs: [nodejs, prepare]
+    name: Register Node packages with BSB
+    needs: [prepare, node-artifacts, nodejs-plugin-publish]
     runs-on: ubuntu-latest
+    env:
+      BSB_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Download package artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: nodejs-package
-          path: nodejs
-
+          pattern: package-*
+          merge-multiple: true
+          path: packages
+      - id: restore
+        run: |
+          tool=.github/scripts/node-release.mjs
+          node "$tool" prepare
+          npm ci
+          for archive in packages/*.tgz; do
+            node "$tool" restore "$(basename "$archive" .tgz)"
+          done
       - name: Publish core plugins to BSB registry
         working-directory: nodejs
         env:
           BSB_REGISTRY_TOKEN: ${{ secrets.BSB_REGISTRY_TOKEN }}
         run: npm run publish:client
+      - name: Register additional plugins
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        env:
+          BSB_REGISTRY_TOKEN: ${{ secrets.BSB_REGISTRY_TOKEN }}
+          PACKAGES: ${{ needs.node-artifacts.outputs.publish }}
+        run: |
+          for id in $(jq -r '.[] | select(. != "tests")' <<< "$PACKAGES"); do
+            workspace=$(node .github/scripts/node-release.mjs workspace "$id")
+            npm run publish:client --workspace "$workspace" || echo "::warning::Could not register $id"
+          done
+
+  publish-node-images:
+    name: Publish ${{ matrix.profile }} to ${{ matrix.registry }}
+    needs: [prepare, nodejs-plugin-publish]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [node, node-vault]
+        registry: [Forgejo, DockerHub]
+    continue-on-error: ${{ matrix.registry == 'DockerHub' }}
+    env:
+      BSB_VERSION: ${{ needs.prepare.outputs.version }}
+      NPM_TAG: ${{ needs.prepare.outputs.npm-tag }}
+      PROFILE: ${{ matrix.profile }}
+      REPOSITORY: ${{ matrix.registry == 'Forgejo' && 'code.bettercorp.dev/bettercorp/service-base' || 'docker.io/betterweb/service-base' }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: image-${{ matrix.profile }}
+      - name: Verify staged image
+        run: |
+          sha256sum --check SHA256SUMS
+          if ! command -v skopeo; then sudo apt-get update && sudo apt-get install -y skopeo; fi
+          skopeo inspect --raw oci-archive:image.tar | cmp - manifest.json
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        if: matrix.registry == 'Forgejo'
+        with:
+          registry: ${{ env.FORGEJO_REGISTRY }}
+          username: ${{ secrets.BC_CODE_USER }}
+          password: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        if: matrix.registry == 'DockerHub'
+        with:
+          username: ${{ secrets.DOCKER_HUB_USER }}
+          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+      - name: Copy verified multi-platform image without rebuilding
+        run: |
+          tags=("$PROFILE-$BSB_VERSION" "$PROFILE-$NPM_TAG")
+          if [[ "$NPM_TAG" == latest ]]; then tags+=("$PROFILE"); fi
+          for tag in "${tags[@]}"; do
+            dest="docker://$REPOSITORY:$tag"
+            skopeo copy --retry-times 3 --all --preserve-digests oci-archive:image.tar "$dest"
+            skopeo inspect --raw "$dest" | cmp - manifest.json
+            echo "$REPOSITORY:$tag sha256:$(sha256sum manifest.json | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          done
 
   python:
     name: Python
@@ -531,270 +340,6 @@ jobs:
         with:
           name: bsb-dotnet-packages
           path: dotnet/packages/*.nupkg
-
-  docker-nodejs-forgejo:
-    name: Docker Node.js Forgejo
-    needs: [nodejs-publish, nodejs-plugin-publish, prepare]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Resolve upstream platforms
-        id: upstream
-        run: |
-          MANIFEST=$(curl -fsSL https://github.com/BetterCorp/docker-node/releases/latest/download/manifest.json)
-          PLATFORMS=$(echo "$MANIFEST" | jq -r '(.builds[] | select(.major == 24) | .variants.base.platforms | join(",")) // empty')
-          if [ -z "$PLATFORMS" ]; then
-            PLATFORMS="linux/amd64,linux/arm64"
-          fi
-          echo "platforms=${PLATFORMS}" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2
-        with:
-          cache-key: nodejs/Dockerfile
-
-      - name: Compute tags
-        id: tags
-        run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          NPM_TAG="${{ needs.prepare.outputs.npm-tag }}"
-          FORGEJO_TAGS="${FORGEJO_SERVICE_BASE_IMAGE}:node-${VERSION}"
-          FORGEJO_TAGS="${FORGEJO_TAGS},${FORGEJO_SERVICE_BASE_IMAGE}:node-${NPM_TAG}"
-          if [ "${NPM_TAG}" = "latest" ]; then
-            FORGEJO_TAGS="${FORGEJO_TAGS},${FORGEJO_SERVICE_BASE_IMAGE}:node"
-          fi
-          echo "forgejo_tags=${FORGEJO_TAGS}" >> "$GITHUB_OUTPUT"
-
-      - name: Login to Forgejo
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ${{ env.FORGEJO_REGISTRY }}
-          username: ${{ secrets.BC_CODE_USER }}
-          password: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}
-
-      - name: Build and push to Forgejo
-        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
-        with:
-          build-args: |
-            NODE_BASE_IMAGE=${{ env.FORGEJO_NODE_BASE_IMAGE }}
-            BSB_VERSION=${{ needs.prepare.outputs.version }}
-            BSB_BUNDLED_PLUGINS=@bsb/config-vault@${{ needs.prepare.outputs.version }}
-          context: .
-          file: ./nodejs/Dockerfile
-          platforms: ${{ steps.upstream.outputs.platforms }}
-          push: true
-          tags: ${{ steps.tags.outputs.forgejo_tags }}
-
-  docker-nodejs-dockerhub:
-    name: Docker Node.js Docker Hub
-    needs: [nodejs-publish, nodejs-plugin-publish, prepare]
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Resolve upstream platforms
-        id: upstream
-        run: |
-          MANIFEST=$(curl -fsSL https://github.com/BetterCorp/docker-node/releases/latest/download/manifest.json)
-          PLATFORMS=$(echo "$MANIFEST" | jq -r '(.builds[] | select(.major == 24) | .variants.base.platforms | join(",")) // empty')
-          if [ -z "$PLATFORMS" ]; then
-            PLATFORMS="linux/amd64,linux/arm64"
-          fi
-          echo "platforms=${PLATFORMS}" >> "$GITHUB_OUTPUT"
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
-        with:
-          platforms: all
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
-      - name: Compute tags
-        id: tags
-        run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          NPM_TAG="${{ needs.prepare.outputs.npm-tag }}"
-          DOCKERHUB_TAGS="betterweb/service-base:node-${VERSION}"
-          DOCKERHUB_TAGS="${DOCKERHUB_TAGS},betterweb/service-base:node-${NPM_TAG}"
-          if [ "${NPM_TAG}" = "latest" ]; then
-            DOCKERHUB_TAGS="${DOCKERHUB_TAGS},betterweb/service-base:node"
-          fi
-          echo "dockerhub_tags=${DOCKERHUB_TAGS}" >> "$GITHUB_OUTPUT"
-
-      - name: Login to Forgejo
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ${{ env.FORGEJO_REGISTRY }}
-          username: ${{ secrets.BC_CODE_USER }}
-          password: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}
-
-      - name: Login to DockerHub
-        continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          username: ${{ secrets.DOCKER_HUB_USER }}
-          password: ${{ secrets.DOCKER_HUB_TOKEN }}
-
-      - name: Check Docker Hub quota
-        continue-on-error: true
-        env:
-          DOCKER_HUB_USER: ${{ secrets.DOCKER_HUB_USER }}
-          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
-        run: bash .github/scripts/check-dockerhub-rate-limit.sh betterweb/node:26
-
-      - name: Build and push to DockerHub
-        continue-on-error: true
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          build-args: |
-            NODE_BASE_IMAGE=${{ env.FORGEJO_NODE_BASE_IMAGE }}
-            BSB_VERSION=${{ needs.prepare.outputs.version }}
-            BSB_BUNDLED_PLUGINS=@bsb/config-vault@${{ needs.prepare.outputs.version }}
-          context: .
-          file: ./nodejs/Dockerfile
-          platforms: ${{ steps.upstream.outputs.platforms }}
-          push: true
-          tags: ${{ steps.tags.outputs.dockerhub_tags }}
-
-  docker-nodejs-vault-forgejo:
-    name: Docker Node.js Vault Forgejo
-    needs: [docker-nodejs-forgejo, prepare]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Resolve upstream platforms
-        id: upstream
-        run: |
-          MANIFEST=$(curl -fsSL https://github.com/BetterCorp/docker-node/releases/latest/download/manifest.json)
-          PLATFORMS=$(echo "$MANIFEST" | jq -r '(.builds[] | select(.major == 24) | .variants.base.platforms | join(",")) // empty')
-          if [ -z "$PLATFORMS" ]; then
-            PLATFORMS="linux/amd64,linux/arm64"
-          fi
-          echo "platforms=${PLATFORMS}" >> "$GITHUB_OUTPUT"
-
-      - name: Setup Blacksmith Builder
-        uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2
-        with:
-          cache-key: plugins/nodejs/config-vault/Dockerfile
-
-      - name: Compute tags
-        id: tags
-        run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          NPM_TAG="${{ needs.prepare.outputs.npm-tag }}"
-          FORGEJO_TAGS="${FORGEJO_SERVICE_BASE_IMAGE}:node-vault-${VERSION}"
-          FORGEJO_TAGS="${FORGEJO_TAGS},${FORGEJO_SERVICE_BASE_IMAGE}:node-vault-${NPM_TAG}"
-          if [ "${NPM_TAG}" = "latest" ]; then
-            FORGEJO_TAGS="${FORGEJO_TAGS},${FORGEJO_SERVICE_BASE_IMAGE}:node-vault"
-          fi
-          echo "forgejo_tags=${FORGEJO_TAGS}" >> "$GITHUB_OUTPUT"
-
-      - name: Login to Forgejo
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ${{ env.FORGEJO_REGISTRY }}
-          username: ${{ secrets.BC_CODE_USER }}
-          password: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}
-
-      - name: Build and push to Forgejo
-        uses: useblacksmith/build-push-action@9b0579bbec7a6cad2f171596c57e7ac1e7658850 # v2
-        with:
-          build-args: |
-            BSB_BASE_IMAGE=${{ env.FORGEJO_SERVICE_BASE_IMAGE }}:node-${{ needs.prepare.outputs.version }}
-            BSB_PLUGIN_VERSION=${{ needs.prepare.outputs.version }}
-          context: ./plugins/nodejs/config-vault
-          file: ./plugins/nodejs/config-vault/Dockerfile
-          platforms: ${{ steps.upstream.outputs.platforms }}
-          push: true
-          tags: ${{ steps.tags.outputs.forgejo_tags }}
-
-  docker-nodejs-vault-dockerhub:
-    name: Docker Node.js Vault Docker Hub
-    needs: [docker-nodejs-forgejo, prepare]
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Resolve upstream platforms
-        id: upstream
-        run: |
-          MANIFEST=$(curl -fsSL https://github.com/BetterCorp/docker-node/releases/latest/download/manifest.json)
-          PLATFORMS=$(echo "$MANIFEST" | jq -r '(.builds[] | select(.major == 24) | .variants.base.platforms | join(",")) // empty')
-          if [ -z "$PLATFORMS" ]; then
-            PLATFORMS="linux/amd64,linux/arm64"
-          fi
-          echo "platforms=${PLATFORMS}" >> "$GITHUB_OUTPUT"
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
-        with:
-          platforms: all
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
-      - name: Compute tags
-        id: tags
-        run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          NPM_TAG="${{ needs.prepare.outputs.npm-tag }}"
-          DOCKERHUB_TAGS="betterweb/service-base:node-vault-${VERSION}"
-          DOCKERHUB_TAGS="${DOCKERHUB_TAGS},betterweb/service-base:node-vault-${NPM_TAG}"
-          if [ "${NPM_TAG}" = "latest" ]; then
-            DOCKERHUB_TAGS="${DOCKERHUB_TAGS},betterweb/service-base:node-vault"
-          fi
-          echo "dockerhub_tags=${DOCKERHUB_TAGS}" >> "$GITHUB_OUTPUT"
-
-      - name: Login to Forgejo
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          registry: ${{ env.FORGEJO_REGISTRY }}
-          username: ${{ secrets.BC_CODE_USER }}
-          password: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}
-
-      - name: Login to DockerHub
-        continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        with:
-          username: ${{ secrets.DOCKER_HUB_USER }}
-          password: ${{ secrets.DOCKER_HUB_TOKEN }}
-
-      - name: Check Docker Hub quota
-        continue-on-error: true
-        env:
-          DOCKER_HUB_USER: ${{ secrets.DOCKER_HUB_USER }}
-          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
-        run: bash .github/scripts/check-dockerhub-rate-limit.sh betterweb/node:26
-
-      - name: Build and push to DockerHub
-        continue-on-error: true
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          build-args: |
-            BSB_BASE_IMAGE=${{ env.FORGEJO_SERVICE_BASE_IMAGE }}:node-${{ needs.prepare.outputs.version }}
-            BSB_PLUGIN_VERSION=${{ needs.prepare.outputs.version }}
-          context: ./plugins/nodejs/config-vault
-          file: ./plugins/nodejs/config-vault/Dockerfile
-          platforms: ${{ steps.upstream.outputs.platforms }}
-          push: true
-          tags: ${{ steps.tags.outputs.dockerhub_tags }}
 
   docker-go-forgejo:
     name: Docker Go Forgejo

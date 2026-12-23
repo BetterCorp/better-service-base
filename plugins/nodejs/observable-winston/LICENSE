@@ -1,3 +1,28 @@
+Better Service Base (BSB)
+Copyright (c) 2016-2026 BetterCorp (PTY) Ltd
+
+SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial
+
+For BetterCorp's BSB runtime, tools, plugins and generated client code, choose
+one of the following options.
+
+1. The GNU Affero General Public License, version 3 or any later version, as
+   published by the Free Software Foundation. The full version 3 text follows.
+2. A separate written commercial licence from BetterCorp (PTY) Ltd. The
+   identifier LicenseRef-BetterCorp-Commercial refers to that agreement.
+   Its terms determine whether you may keep modifications private.
+   Contact https://www.bettercorp.dev/ to obtain a licence. This notice
+   alone grants no commercial exception to the AGPL.
+
+The MIT licence covers BetterCorp's separately identified documentation,
+examples and demo source. Generated clients and the BSB runtime keep their
+own terms even when used in an example. Input schemas and third-party
+materials retain their respective licences.
+
+BetterCorp and BSB logos and brand artwork are excluded from these grants.
+Copyright (c) 2016-2026 BetterCorp (PTY) Ltd. All rights reserved.
+No trademark rights are granted. Third-party marks belong to their owners.
+
                     GNU AFFERO GENERAL PUBLIC LICENSE
                        Version 3, 19 November 2007
 

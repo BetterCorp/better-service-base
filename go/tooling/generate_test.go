@@ -29,6 +29,9 @@ func TestGeneratedClientCompilesAndPreservesOptionalNull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(string(code), "\n// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial\n") {
+		t.Fatal("missing generated client licence")
+	}
 	if !strings.Contains(string(code), "bsb.Optional[*string]") {
 		t.Fatalf("missing optional/null representation: %s", code)
 	}

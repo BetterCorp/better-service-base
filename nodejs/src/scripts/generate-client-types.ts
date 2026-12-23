@@ -124,6 +124,7 @@ function generateVirtualClient(schemaExport: EventSchemaExport, importBase: stri
   lines.push('/**');
   lines.push(` * Auto-generated BSB virtual client for ${schemaName}`);
   lines.push(' * DO NOT EDIT - Regenerated on every build');
+  lines.push(' * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial');
   lines.push(` * @version ${comment(schemaExport.version)}`);
   lines.push(' */');
   if (importBase === '@bsb/base') {

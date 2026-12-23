@@ -32,7 +32,7 @@
     "observable",
     "events"
   ],
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "MIT",
   "author": {
     "name": "BetterCorp (PTY) Ltd",
     "email": "ninja@bettercorp.dev",
@@ -40,15 +40,14 @@
   },
   "dependencies": {
     "@bsb/observable-axiom": "^1.0.0",
-    "@fastify/cors": "^11.2.0",
+    "@fastify/cors": "^11.4.0",
     "@fastify/static": "^11.0.0",
     "anyvali": "^1.2.0",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "@bsb/base": "^9.1.11"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "rimraf": "^6.1.4",
     "typescript": "^7.0.2"
   },
   "homepage": "https://io.bsbcode.dev/packages/nodejs/@bsb/demo-todo-app",

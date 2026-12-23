@@ -18,7 +18,8 @@
     "ws:dev:docs": "npm run dev --workspace docs",
     "ws:build:base": "npm run tsc --workspace nodejs",
     "ws:build:registry": "npm run build --workspace plugins/nodejs/bsb-registry",
-    "ws:build:tests": "npm run build --workspace tests/nodejs"
+    "ws:build:tests": "npm run build --workspace tests/nodejs",
+    "ws:check-licenses": "node scripts/check-licenses.mjs"
   },
   "overrides": {
     "glob@13": "14.0.7",
@@ -27,6 +28,10 @@
     },
     "test-exclude": {
       "minimatch": "11.0.10"
+    },
+    "typedoc@0.28.20": {
+      "minimatch": "11.0.10"
     }
-  }
+  },
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial"
 }

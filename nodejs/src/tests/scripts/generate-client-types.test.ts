@@ -36,6 +36,7 @@ describe('generate-client-types', () => {
     }));
     schema.pluginId = 'service-orders';
     const code = generateVirtualClient(schema, '@bsb/base', 'example--service-orders--csharp');
+    assert.strictEqual(code.split('\n')[3], ' * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial');
     assert.ok(code.includes('name: "service-orders"'));
     assert.ok(code.includes('class ExampleServiceOrdersCsharpClient'));
   });

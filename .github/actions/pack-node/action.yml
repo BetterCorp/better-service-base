@@ -1,0 +1,52 @@
+name: Build release package
+description: Compile one workspace against previously packed dependencies
+inputs:
+  package:
+    required: true
+    description: Unscoped package name
+  group:
+    required: true
+    description: Image input group
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: package-lock.json
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      if: inputs.package != 'base'
+      with:
+        name: package-core-base
+        path: packages
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      if: inputs.package == 'config-vault-google'
+      with:
+        name: package-core-config-vault
+        path: packages
+    - shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+      run: |
+        set -euo pipefail
+        tool=.github/scripts/node-release.mjs
+        node "$tool" prepare
+        npm ci
+        if [[ "$PACKAGE" == base ]]; then
+          npm run build-release --workspace nodejs
+          npm run test --workspace nodejs
+        else
+          node "$tool" restore base
+          if [[ "$PACKAGE" == config-vault-google ]]; then
+            node "$tool" restore config-vault
+          fi
+          npm run build --workspace "$(node "$tool" workspace "$PACKAGE")"
+        fi
+        node "$tool" pack "$PACKAGE"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: package-${{ inputs.group }}-${{ inputs.package }}
+        path: packages/${{ inputs.package }}.tgz*
+        if-no-files-found: error
+        compression-level: 0
