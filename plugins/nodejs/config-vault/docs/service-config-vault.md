@@ -165,6 +165,8 @@ the wire. Supply nested JSON objects in the environment. The limits are
 4. Import the new plugin versions. On each deployment profile, select the
    plugin, review the marked fields, check **Allow environment overrides**,
    save and publish the draft. Shared configuration cannot grant access.
+   Copying a plugin clears its approval in the destination, including when
+   overwriting an existing entry. Review and approve it there separately.
    Changing the reviewed catalog version or set of eligible paths requires
    renewed approval, including for a floating version. Recheck pinned and
    floating deployments independently.

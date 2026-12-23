@@ -1262,7 +1262,7 @@ export class VaultService {
     const section = targetDraft[input.section] ?? {};
     if (section[input.name] && (section[input.name].language ?? 'nodejs') !== sourceLanguage) throw new Error(`Target plugin config language must match ${sourceLanguage}`);
     if (section[input.name] && !input.overwrite) throw new Error('Target plugin config already exists');
-    section[input.name] = cloneJson(source) as RuntimePluginDefinition;
+    section[input.name] = copyWithoutOverrideConsent(source);
     targetDraft[input.section] = section;
     // Encryption generates a fresh IV on every write, so it also identifies this draft revision.
     if (targetShared) await this.saveApplicationProfileDraft(userId, input.targetProfileId, targetDraft, targetRecord?.iv ?? null);
@@ -2606,17 +2606,22 @@ function addMissingServiceReferences(
   config.services = section;
 }
 
+// Consent is local to the deployment that reviewed the plugin.
+function copyWithoutOverrideConsent(plugin: RuntimePluginDefinition): RuntimePluginDefinition {
+  const copy = cloneJson(plugin) as RuntimePluginDefinition;
+  delete copy.allowEnvOverrides;
+  delete copy.pveConsent;
+  delete copy.envOverridePaths;
+  return copy;
+}
+
 function mergePluginSection(
   shared: Record<string, RuntimePluginDefinition> | undefined,
   local: Record<string, RuntimePluginDefinition> | undefined,
 ): Record<string, RuntimePluginDefinition> {
   const output: Record<string, RuntimePluginDefinition> = {};
   for (const [name, plugin] of Object.entries(shared ?? {})) {
-    const inherited = cloneJson(plugin) as RuntimePluginDefinition;
-    delete inherited.allowEnvOverrides;
-    delete inherited.pveConsent;
-    delete inherited.envOverridePaths;
-    defineSafeProperty(output, name, inherited);
+    defineSafeProperty(output, name, copyWithoutOverrideConsent(plugin));
   }
   for (const [name, plugin] of Object.entries(local ?? {})) {
     const base = output[name];
