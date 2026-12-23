@@ -7,7 +7,7 @@
  */
 
 import type { BaseSchema, Infer } from 'anyvali';
-import { configOverridePaths } from '../interfaces/config-overrides.js';
+import { assertLocalConfigSchema } from '../interfaces/config-overrides.js';
 
 /**
  * The definition of the config with AnyVali validation
@@ -204,7 +204,7 @@ export function createConfigSchema<const TSchema extends BSBPluginConfigType>(
   schema?: TSchema
 ): BSBPluginConfigClass<TSchema> {
   if ('envOverridePaths' in metadata) throw new Error('Use pveOverridable on config fields instead of envOverridePaths');
-  if (schema) configOverridePaths(schema.export('extended'));
+  if (schema) assertLocalConfigSchema(schema);
   const ConfigClass = class extends BSBPluginConfig<TSchema> {
     validationSchema = schema as TSchema;
     static readonly metadata = metadata;

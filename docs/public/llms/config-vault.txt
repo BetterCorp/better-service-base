@@ -17,7 +17,7 @@
 - Root-org plugins use org `_` internally only. Do not render user-facing labels as `_/plugin-name`; show `plugin-name`.
 - Profile config saves must be schema-validated on the server. Apply defaults, safely coerce primitive form values, strip unknown object keys, and reject invalid values before encrypting drafts.
 - Plugins mark scalar config fields with `pveOverridable(schema)` from @bsb/base. Vault derives exact paths after composition. Old authored lists are rejected. A deployment profile must explicitly enable overrides for each plugin; disable the control when its schema declares no paths.
-- `BSB_CONFIG_OVERRIDES` is one JSON object grouped by `services`, `events`, and `observable`, then configured plugin alias. Apply only declared paths in memory after the Vault fetch; reject unknown sections, plugins, and paths. Objects merge recursively; arrays and scalars replace. Never send overrides to Vault or write them to the last-known-good cache.
+- `BSB_CONFIG_OVERRIDES` is one JSON object grouped by `services`, `events`, and `observable`, then configured plugin alias. Apply only declared paths in memory after the Vault fetch; reject unknown sections, plugins, and paths. Use nested objects to reach declared scalar fields. Arrays and object-valued overrides are rejected. Never send overrides to Vault or write them to the last-known-good cache.
 - Vault wraps the profile body internally under the profile name such as `{ "default": { ... } }`.
 - Container keys are generated from the selected deployment profile. The container must not select or send a deployment profile.
 - Containers restart to pull the latest active published config for their API key's deployment profile.

@@ -186,6 +186,8 @@ module.exports = async ({ pluginRoot }) => {
   local.allowEnvOverrides = true;
   catalog.configSchema.root.properties.url.metadata = { 'bsb.pveOverridable': true };
   assert.equal((await resolveEntry()).envOverridePaths, undefined);
+  local.pveConsent = vaultMod.overrideReview(catalog);
+  assert.deepEqual((await resolveEntry()).envOverridePaths, ['serviceName', 'url']);
   catalog.version = '3.0.0';
   assert.equal((await resolveEntry()).envOverridePaths, undefined);
   local.pveConsent = vaultMod.overrideReview(catalog);

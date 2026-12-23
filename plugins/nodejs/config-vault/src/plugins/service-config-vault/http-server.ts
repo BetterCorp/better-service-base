@@ -908,6 +908,8 @@ function vaultErrorStatus(message: string): number {
   if (/not authorized|not allowed to use|csrf/i.test(message)) return 403;
   if (/too many authentication attempts/i.test(message)) return 429;
   if (/not found/i.test(message)) return 404;
+  if (/^Review the current plugin override fields/.test(message)) return 409;
+  if (/^Use the deployment plugin editor|does not declare environment override paths/.test(message)) return 400;
   if (/already exists|cannot |no longer available|no active config|no draft|draft changed|expired|replay/i.test(message)) return 409;
   if (/audit log integrity|audit.*unavailable/i.test(message)) return 503;
   if (/invalid|required|must |too short|too long|unsupported|expected|schema contains|schema exceeds/i.test(message)) return 400;
@@ -2036,8 +2038,12 @@ function inheritedOverrideSection(
   return `<section><h3>${escapeHtml(title)}</h3>${entries.map(([name, entry]) => {
     const localEntry = local[section]?.[name];
     const effective = localEntry ? mergePluginEntry(entry, localEntry) : entry;
-    const catalog = findCatalogPlugin(data, entry.plugin, entry.version, entry.package, entry.language);
-    const pluginLabel = catalog ? pluginDisplayName(catalog) : entry.plugin;
+    const sharedCatalog = findCatalogPlugin(data, entry.plugin, entry.version, entry.package, entry.language);
+    const catalog = findCatalogPlugin(data, effective.plugin, effective.version, effective.package, effective.language);
+    const sharedConfig = sharedCatalog === catalog
+      ? entry.config ?? {}
+      : redactSensitiveConfig(sharedCatalog?.configSchema, entry.config ?? {});
+    const pluginLabel = catalog ? pluginDisplayName(catalog) : effective.plugin;
     const enabledOverridden = localEntry?.enabled !== undefined;
     return `<details class="plugin-card">
       <summary><span>${escapeHtml(name)}</span><span class="actions"><span class="chip">${escapeHtml(pluginLabel)} / ${localEntry ? 'overridden' : 'inherited'}</span>${enabledBadge(effective.enabled)}${lockedBadge(effective)}${envOverridesBadge(overridesApproved(localEntry, catalog))}</span></summary>
@@ -2046,12 +2052,12 @@ function inheritedOverrideSection(
           <input type="hidden" name="profileId" value="${escapeHtml(data.profile.id)}">
           <input type="hidden" name="section" value="${escapeHtml(section)}">
           <input type="hidden" name="name" value="${escapeHtml(name)}">
-          <input type="hidden" name="plugin" value="${escapeHtml(catalog?.pluginId ?? entry.plugin)}"><input type="hidden" name="language" value="${escapeHtml(entry.language ?? 'nodejs')}">
-          <input type="hidden" name="packageName" value="${escapeHtml(entry.package ?? '')}">
-          <input type="hidden" name="version" value="${escapeHtml(entry.version ?? '')}">
+          <input type="hidden" name="plugin" value="${escapeHtml(catalog?.pluginId ?? effective.plugin)}"><input type="hidden" name="language" value="${escapeHtml(effective.language ?? 'nodejs')}">
+          <input type="hidden" name="packageName" value="${escapeHtml(effective.package ?? '')}">
+          <input type="hidden" name="version" value="${escapeHtml(effective.version ?? '')}">
           <input type="hidden" name="config">
           <input type="hidden" name="sensitiveClearPaths">
-          <input type="hidden" name="baseConfig" value="${escapeHtml(JSON.stringify(redactSensitiveConfig(catalog?.configSchema, entry.config ?? {})))}">
+          <input type="hidden" name="baseConfig" value="${escapeHtml(JSON.stringify(redactSensitiveConfig(catalog?.configSchema, sharedConfig)))}">
           <input type="hidden" name="baseEnabled" value="${entry.enabled ? 'true' : 'false'}">
           <input type="hidden" name="overridePaths">
           <input type="hidden" name="allowEnvOverrides" value="false">
@@ -2065,7 +2071,7 @@ function inheritedOverrideSection(
             </div>
             ${envOverrideControl(catalog?.configSchema, overridesApproved(localEntry, catalog))}
           </div>
-          <div data-config-fields>${renderSchemaFields(catalog?.configSchema, effective.config ?? {}, { overrideMode: true, overrideConfig: localEntry?.config ?? {} })}</div>
+          <div data-config-fields>${renderSchemaFields(catalog?.configSchema, mergeConfigObjects(sharedConfig, localEntry?.config ?? {}), { overrideMode: true, overrideConfig: localEntry?.config ?? {} })}</div>
           <button class="${localEntry ? '' : 'success'}">${localEntry ? 'Save Override' : 'Create Override'}</button><p class="status"></p>
         </form>
         ${localEntry ? `<form data-api="/api/profile-plugins/delete" data-redirect="${escapeHtml(redirect)}" data-confirm="Remove the local override and inherit the shared config again?">

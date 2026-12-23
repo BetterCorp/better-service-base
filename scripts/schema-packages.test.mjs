@@ -229,6 +229,8 @@ export class Plugin {
   const variants = {
     'service-nested': source.replace('settings: Portal,', 'settings: Portal, extra: av.optional(av.object({ copy: Portal })),'),
 
+    'service-local': source.replace('const ServiceConfig', 'const localFields = { label: av.string() }; const ServiceConfig')
+      .replace('settings: Portal,', 'settings: Portal, local: av.optional(av.object({ ...localFields })),'),
     'service-hello-view': source,
     'service-namespace': source.replace('as av from', 'as validation from').replaceAll('av.', 'validation.'),
     'service-named': source.replace('* as av', '{ object, string }').replaceAll('av.', ''),
@@ -275,6 +277,10 @@ export class Plugin {
   ]) {
     assert.throws(() => generate(input), /Expected a static service config/, input);
   }
+  assert.throws(() => generate(source.replace('settings: Portal', 'settings: Portal, ...other')),
+    /explicit service properties/);
+  assert.throws(() => generate(source.replace('settings: Portal', 'settings: Portal, local: av.object({ ...Portal })')),
+    /Unsupported or ambiguous schema package reference/);
   assert.throws(() => generate(source.replace('settings: Portal', "['settings']: Portal")),
     /explicit service properties/);
   for (const input of [

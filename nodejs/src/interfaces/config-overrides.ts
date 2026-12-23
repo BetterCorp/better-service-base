@@ -27,21 +27,29 @@ export function pveOverridable<T extends BaseSchema<any, any>>(
 }
 
 /** Reject unsupported locations even when an importer would discard the annotation. */
-function countMarkers(value: unknown): number {
+function countMarkers(value: unknown, seen?: WeakSet<object>): number {
   let count = 0;
   const stack = [value];
   while (stack.length) {
     const item = stack.pop();
-    if (!item || typeof item !== 'object') continue;
+    if (!item || typeof item !== 'object' || seen?.has(item)) continue;
+    seen?.add(item);
     if (object(item)) {
       if (Object.hasOwn(item, marker)) count++;
       if (object(item.extensions) && object(item.extensions.bsb) && Object.hasOwn(item.extensions.bsb, 'envOverridePaths')) {
         throw new Error('Legacy envOverridePaths are not supported. Use pveOverridable on config fields.');
       }
     }
-    stack.push(...Object.values(item));
+    for (const child of Object.values(item)) stack.push(child);
   }
   return count;
+}
+
+// A local plugin class does not grant permissions. Keep unmarked author schemas
+// independent of import/render limits. Document consumers always use the strict path.
+export function assertLocalConfigSchema(schema: BaseSchema<any, any>): void {
+  const document = schema.export('extended');
+  if (countMarkers(document, new WeakSet())) configOverridePaths(document);
 }
 
 /** Event schemas cannot declare config capabilities. */

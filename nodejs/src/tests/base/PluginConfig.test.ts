@@ -78,6 +78,15 @@ describe('PluginConfig', () => {
     pveOverridable(av.object({ other: av.string() }));
   });
 
+  it('keeps unmarked local configs independent of untrusted document limits', () => {
+    const metadata = { name: 'local', description: 'Local plugin' };
+    const schema = av.object({ prototype: av.string() });
+    assert.doesNotThrow(() => createConfigSchema(metadata, schema));
+    assert.throws(() => configOverridePaths(schema.export('extended')), /forbidden key/);
+    const marked = av.object({ prototype: pveOverridable(av.string()) });
+    assert.throws(() => createConfigSchema(metadata, marked), /forbidden key/);
+  });
+
   it('supports config classes without a validation schema', () => {
     const Config = createConfigSchema({
       name: 'test-no-config',

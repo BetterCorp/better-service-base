@@ -100,9 +100,8 @@ export function bindPackageConfig(
   const declarations = file.statements.filter(ts.isVariableStatement)
     .filter(statement => statement.declarationList.flags & ts.NodeFlags.Const)
     .flatMap(statement => [...statement.declarationList.declarations]);
-  const seen = new Set<ts.Node>();
-  let substitutions = 0;
-  function mount(node: ts.Expression, depth: number): void {
+  const mounted = new Map<ts.Node, boolean>();
+  function mount(node: ts.Expression, depth: number): boolean {
     if (depth > 64) throw new Error('Schema package mount is too deep');
     if (ts.isIdentifier(node)) {
       const binding = bindings.get(node.text);
@@ -112,34 +111,42 @@ export function bindPackageConfig(
         assertSafeSchemaDocument(selected.document);
         // Only the checked JSON document is inlined. Never load the provider module.
         edits.set(node, `${IMPORTER}(${JSON.stringify(selected.document)})`);
-        substitutions++;
-        return;
+        return true;
       }
       const matches = declarations.filter(decl => ts.isIdentifier(decl.name) && decl.name.text === node.text);
-      if (matches.length === 1 && matches[0].initializer && !seen.has(matches[0])) {
-        seen.add(matches[0]);
-        mount(matches[0].initializer, depth + 1);
-      }
-      return;
+      if (matches.length !== 1 || !matches[0].initializer) return false;
+      const cached = mounted.get(matches[0]);
+      if (cached !== undefined) return cached;
+      mounted.set(matches[0], false);
+      const result = mount(matches[0].initializer, depth + 1);
+      mounted.set(matches[0], result);
+      return result;
     }
-    if (!ts.isCallExpression(node) || node.questionDotToken) return;
+    if (!ts.isCallExpression(node) || node.questionDotToken) return false;
     if (isFactory(node.expression, wrappers) && node.arguments.length === 1) {
-      mount(node.arguments[0], depth + 1);
-      return;
+      return mount(node.arguments[0], depth + 1);
     }
-    if (!isFactory(node.expression, objectFactories) || !node.arguments.length || !ts.isObjectLiteralExpression(node.arguments[0])) return;
+    if (!isFactory(node.expression, objectFactories) || !node.arguments.length || !ts.isObjectLiteralExpression(node.arguments[0])) return false;
+    let hasMount = false;
+    let explicit = true;
     const keys = new Set<string>();
     for (const prop of node.arguments[0].properties) {
       if (!ts.isPropertyAssignment(prop) || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))) {
-        throw new Error('Package config requires explicit service properties');
+        explicit = false;
+        continue;
       }
       if (keys.has(prop.name.text)) throw new Error('Duplicate service config property');
       keys.add(prop.name.text);
-      mount(prop.initializer, depth + 1);
+      if (mount(prop.initializer, depth + 1)) hasMount = true;
     }
+    // A spread could hide or replace a mount. Unrelated local objects are
+    // left to the source validator and the reserved-identifier check below.
+    if (hasMount && !explicit) throw new Error('Package config requires explicit service properties');
+    return hasMount;
   }
-  mount(call.arguments[1], 0);
-  if (!substitutions) throw new Error('Expected a static service config with a named schema package binding');
+  if (!mount(call.arguments[1], 0)) {
+    throw new Error('Expected a static service config with explicit service properties and a named schema package binding');
+  }
 
   // Reject other uses (including calls and static event roots) and name collisions.
   const reserved = (id: string) => bindings.has(id) || id === IMPORTER;

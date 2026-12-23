@@ -129,7 +129,7 @@ export class Plugin {
 The final config permits only `first.enabled` and `extra.second.enabled`,
 subject to explicit Vault deployment consent. Named aliases, explicit
 top-level constants and nested object, optional and nullable constructors
-are supported. Computed keys, spreads, provider factories, namespace or
+are supported. Computed keys and spreads on mount paths, provider factories, namespace or
 default provider imports and provider references in events are rejected.
 Source extraction reads the pinned JSON. Regular execution still needs the
 matching runtime export.
