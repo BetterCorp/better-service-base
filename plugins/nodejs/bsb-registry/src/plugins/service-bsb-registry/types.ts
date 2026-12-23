@@ -4,6 +4,7 @@ import type { InferBSBType, PluginLanguage } from '@bsb/base';
 export { REGISTRY_IDENTIFIER_PATTERN, REGISTRY_PLUGIN_ID_PATTERN } from '@bsb/base';
 export const PACKAGE_LOOKUP_ID_PATTERN = '^(?!.*(?:^|/)\\.{1,2}(?:/|$))[A-Za-z0-9@._:-]+(?:/[A-Za-z0-9@._:-]+)*$';
 export const SEMANTIC_VERSION_PATTERN = '^(?:\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}|\\d{1,5}\\.\\d{1,5}\\.\\d{1,5}-[a-zA-Z0-9.]{1,32})$';
+export const MAX_LICENSE_LENGTH = 256;
 export const MAJOR_MINOR_PATTERN = '^\\d{1,5}\\.\\d{1,5}$';
 
 export const registryIdentifier = (description: string) => bsb.string({
@@ -217,7 +218,7 @@ export const RegistryEntrySchema = bsb.object({
 
   // Optional metadata
   author: optional(Author),
-  license: optional(bsb.string({ max: 50, description: 'License identifier' })),
+  license: optional(bsb.string({ max: MAX_LICENSE_LENGTH, description: 'License expression' })),
   homepage: optional(bsb.uri('Documentation URL')),
   repository: optional(bsb.string({ description: 'Source repository URL or identifier' })),
 
@@ -308,7 +309,7 @@ export const PublishRequestSchema = bsb.object({
     category: bsb.enum(['service', 'observable', 'events', 'config'], 'Plugin category'),
     tags: bsb.array(bsb.string({ max: 50 }), { description: 'Searchable keywords' }),
     author: optional(Author),
-    license: optional(bsb.string({ max: 50 })),
+    license: optional(bsb.string({ max: MAX_LICENSE_LENGTH, description: 'License expression' })),
     homepage: optional(bsb.uri()),
     repository: optional(bsb.string({ description: 'Source repository URL or identifier' })),
   }, 'Plugin metadata'),
