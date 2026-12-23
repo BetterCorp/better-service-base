@@ -7,6 +7,7 @@
  */
 
 import * as av from 'anyvali';
+import { assertNoConfigOverrides } from './config-overrides.js';
 
 export type BSBType = av.BaseSchema<any, any>;
 export type InferBSBType<T extends BSBType> = av.Infer<T>;
@@ -181,7 +182,9 @@ export function nullable<T extends BSBType>(type: T) {
 }
 
 export function bsbToJsonSchema(type: BSBType): AnyValiDocument {
-  return type.export('extended');
+  const document = type.export('extended');
+  assertNoConfigOverrides(document);
+  return document;
 }
 
 export function exportPortableSchema(type: BSBType): AnyValiDocument {

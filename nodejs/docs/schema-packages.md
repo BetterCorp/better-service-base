@@ -11,11 +11,22 @@ compiled plugin metadata step are unchanged.
 
 ## Provider contract, format 1
 
-For the proposed BetterPortal companion, keep the existing public schema and
-override list exports in `@betterportal/plugin-bsb`. Generate the document from
-the same schema using `schema.export('extended')`, and the optional path list
-from the same data used at runtime. Use the actual public names verbatim. The
-names, version and fields below are synthetic examples.
+Use the BSB-owned `pveOverridable` helper on each scalar field a deployment
+may change. Build the runtime export and the pinned document from the same
+schema. A provider does not know the final mount point.
+
+```ts
+import { pveOverridable } from '@bsb/base';
+import * as av from 'anyvali';
+
+export const StandardConfigSchema = av.object({
+  enabled: pveOverridable(av.bool().default(true)),
+});
+const manifest = {
+  formatVersion: 1,
+  schemas: [{ name: 'StandardConfigSchema', document: StandardConfigSchema.export('portable') }],
+};
+```
 
 Ship `bsb/config-schemas.json` in the npm package and add this exact entry to
 the existing `exports` object, alongside the normal runtime exports.
@@ -40,60 +51,23 @@ The example file uses UTF-8, LF line endings and one final newline.
         "root": {
           "kind": "object",
           "properties": {
-            "enabled": { "kind": "bool", "default": true }
+            "enabled": { "kind": "bool", "default": true, "metadata": { "bsb.pveOverridable": true } }
           },
           "required": [],
           "unknownKeys": "strip"
         },
         "definitions": {},
         "extensions": {}
-      },
-      "envOverridePaths": {
-        "name": "StandardEnvOverridePaths",
-        "paths": ["enabled"]
       }
     }
   ]
 }
 ```
 
-Each schema and path list needs a distinct export name. Config documents must
-use AnyVali 1.0 / schema 1.1 with an object root or a single optional root
-whose `inner` is an object. Override paths start at the object. BSB preserves
-the wrapper and its default and checks the full selected document with
-`assertSafeSchemaDocument` before hydration through `importPortableSchema`.
-Override metadata belongs only in the optional named sibling shown above.
-Omit it if there is no corresponding runtime export. Paths are distinct,
-dot-separated property names up to 256 characters long. They must reach
-a string, bool, int32, number or enum through object properties. Optional
-and nullable wrappers are supported. Names and path segments use ASCII
-letters, digits and underscores, start with a letter or underscore, and
-are at most 128 characters. BSB reserves `default`, `constructor`,
-`prototype` and `__proto__`. Lists contain 1–128 entries.
-
-### BetterPortal preview paths
-
-For `@betterportal/plugin-bsb`, the named `BetterPortalPreviewOverridePaths`
-export refers to the service root. Bind the selected schema as the explicit
-`betterportal` property of the service schema, inline or in a top-level
-constant. Use explicit properties for neighboring settings. For example,
-
-```ts
-import * as av from 'anyvali';
-
-const ServiceConfig = av.object({ betterportal: Settings });
-```
-
-The root can also use a named `object` import from `anyvali` (including an
-alias) or `bsb.object` from the named BSB import. The reader checks the three paths below against
-the nested schema and the extractor requires the matching property binding.
-
-- `betterportal.controlPlaneUrl`
-- `betterportal.serviceApiKey`
-- `betterportal.previewConfigKey`
-
-The metadata keeps the full paths. No other property gains an override.
-Other named path lists are checked directly against their own schema.
+The root can be an object or an optional object. Portable wrappers use
+`schema` and extended wrappers use `inner`. Preserve the original wrapper
+and its default when composing. Each schema entry has only `name` and
+`document`. Old named path exports and document override lists are rejected.
 
 ## Project selection
 
@@ -106,9 +80,9 @@ digest below applies only to the example above.
   "bsb": {
     "schemaPackages": [
       {
-        "package": "@betterportal/plugin-bsb",
+        "package": "@example/settings",
         "version": "1.2.3",
-        "sha256": "8a32406b91a65e45b1ee53063abe0559692ab8964eaa24400770789acfde5ed5",
+        "sha256": "85b2bc704b4a2349c6535a8d3e7ef5b80ee057264a0a2d2f8d9a42678b1467cc",
         "schemas": ["StandardConfigSchema"]
       }
     ]
@@ -129,33 +103,36 @@ user-supplied paths are unsupported.
 
 ## Plugin source
 
-In `src/plugins/<id>/index.ts`, keep the provider import and bind the config
-through an explicit top-level constant and static plugin property.
+Use a named import in the plugin entry file. Supply the selected schema
+directly or mount it under explicit object properties. This example reuses
+the same provider at two different paths.
 
 ```ts
 import { createConfigSchema } from '@bsb/base';
-import { StandardConfigSchema, StandardEnvOverridePaths } from '@betterportal/plugin-bsb';
+import * as av from 'anyvali';
+import { StandardConfigSchema as Settings } from '@example/settings';
 
+const ServiceConfig = av.object({
+  first: Settings,
+  extra: av.optional(av.object({ second: Settings })),
+});
 export const Config = createConfigSchema({
   name: 'Example',
   description: 'Example service',
-  envOverridePaths: StandardEnvOverridePaths,
-}, StandardConfigSchema);
+}, ServiceConfig);
 
 export class Plugin {
   static Config = Config;
 }
 ```
 
-Named aliases work. Use direct identifiers and explicit metadata properties.
-Omitting the metadata property leaves overrides undeclared. When supplied,
-the path list must come from the same selected schema. The usual exporter
-sets `configSchema.extensions.bsb.envOverridePaths`. The app still controls
-whether deployment overrides are enabled. Factories, namespace or default
-imports, re-exports, spreads, event schemas from the provider and transitive
-package bindings are outside this contract. A provider with a different
-runtime API needs a companion API change. Extraction never falls back to
-running the provider.
+The final config permits only `first.enabled` and `extra.second.enabled`,
+subject to explicit Vault deployment consent. Named aliases, explicit
+top-level constants and nested object, optional and nullable constructors
+are supported. Computed keys and spreads on mount paths, provider factories, namespace or
+default provider imports and provider references in events are rejected.
+Source extraction reads the pinned JSON. Regular execution still needs the
+matching runtime export.
 
 BSB checks pins before using cached results. The project's package.json,
 the selected providers' package.json files and their schema bytes contribute

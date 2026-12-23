@@ -93,6 +93,14 @@ def test_vault_http_cache_and_registry_variants(tmp_path, monkeypatch):
         asyncio.run(check())
         with pytest.raises(ValueError, match="not permitted"):
             apply_overrides(deepcopy(response["config"]), "default", '{"services":{"worker":{"unlisted":1}}}')
+        nested = deepcopy(response["config"])
+        nested["default"]["services"]["worker"]["envOverridePaths"] = ["db.host"]
+        apply_overrides(nested, "default", '{"services":{"worker":{"db":{"host":"local"}}}}')
+        assert nested["default"]["services"]["worker"]["config"]["db"]["host"] == "local"
+        with pytest.raises(ValueError, match="scalar"):
+            apply_overrides(nested, "default", '{"services":{"worker":{"db":{"host":{"child":1}}}}}')
+        with pytest.raises(ValueError, match="nested"):
+            apply_overrides(nested, "default", '{"services":{"worker":{"db.host":"local"}}}')
         with pytest.raises(ValueError, match="Forbidden"):
             apply_overrides(deepcopy(response["config"]), "default", '{"constructor":{}}')
         state["status"] = 200

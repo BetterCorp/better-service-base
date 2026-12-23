@@ -155,4 +155,45 @@ module.exports = async ({ pluginRoot }) => {
     config: {},
   });
   assert.equal(resolved.config.default.events.rabbit, undefined);
+  // A legacy profile must not gain permissions when a floating catalog is upgraded.
+  const catalog = {
+    id: 'api-v2', org: 'example', name: 'API', pluginId: 'service-api',
+    language: 'nodejs', packageName: '@example/api', kind: 'service', version: '2.0.0',
+    configSchema: { root: { kind: 'object', properties: {
+      serviceName: { kind: 'string', metadata: { 'bsb.pveOverridable': true } },
+      url: { kind: 'string' },
+    } } },
+  };
+  const existing = await store.listPlugins();
+  store.listPlugins = async () => [...existing, catalog];
+  const local = { plugin: 'service-api', enabled: true, config: { serviceName: 'api' } };
+  const resolveEntry = async () => {
+    Object.assign(encrypted, crypto.encryptJson({ default: { services: { api: local } } }, key));
+    return (await vault.resolveRuntimeConfig('vk_test', secret)).config.default.services.api;
+  };
+  const legacy = { ...catalog.configSchema, extensions: { bsb: { envOverridePaths: ['url'] } } };
+  assert.deepEqual(vaultMod.envOverridePathsFromSchema(legacy), []);
+  Object.assign(local, { allowEnvOverrides: true, envOverridePaths: ['url'] });
+  assert.equal((await resolveEntry()).envOverridePaths, undefined);
+  assert.throws(() => vaultMod.assertNoDraftGrants({ services: { api: local } }), /plugin editor/);
+  local.pveConsent = vaultMod.overrideReview(catalog);
+  const approved = await resolveEntry();
+  assert.deepEqual(approved.envOverridePaths, ['serviceName']);
+  assert.equal(approved.pveConsent, undefined);
+  assert.equal(approved.allowEnvOverrides, undefined);
+  local.allowEnvOverrides = false;
+  assert.equal((await resolveEntry()).envOverridePaths, undefined);
+  local.allowEnvOverrides = true;
+  catalog.configSchema.root.properties.url.metadata = { 'bsb.pveOverridable': true };
+  assert.equal((await resolveEntry()).envOverridePaths, undefined);
+  local.pveConsent = vaultMod.overrideReview(catalog);
+  assert.deepEqual((await resolveEntry()).envOverridePaths, ['serviceName', 'url']);
+  catalog.version = '3.0.0';
+  assert.equal((await resolveEntry()).envOverridePaths, undefined);
+  local.pveConsent = vaultMod.overrideReview(catalog);
+  assert.deepEqual((await resolveEntry()).envOverridePaths, ['serviceName', 'url']);
+  Object.assign(sharedEncrypted, crypto.encryptJson({ default: { services: { api: local } } }, key));
+  delete local.pveConsent;
+  delete local.allowEnvOverrides;
+  assert.equal((await resolveEntry()).envOverridePaths, undefined);
 };

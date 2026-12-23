@@ -18,6 +18,7 @@
  */
 
 import * as fs from 'fs';
+import { configOverridePaths } from '../interfaces/config-overrides.js';
 import * as path from 'path';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
@@ -30,6 +31,7 @@ const CWD = process.cwd();
 // Schema-relevant identifiers from BSB
 const SCHEMA_IDENTIFIERS: Set<string> = new Set([
   'createConfigSchema',
+  'pveOverridable',
   'createEventSchemas',
   'createReturnableEvent',
   'createFireAndForgetEvent',
@@ -315,7 +317,9 @@ function rewriteBsbImport(
   const byModule: Record<string, string[]> = {};
   for (const id of schemaIds) {
     let target: string;
-    if (id === 'createConfigSchema') {
+    if (id === 'pveOverridable') {
+      target = '../../interfaces/config-overrides.js';
+    } else if (id === 'createConfigSchema') {
       target = '../../base/PluginConfig.js';
     } else if (['createEventSchemas', 'createReturnableEvent', 'createFireAndForgetEvent', 'createBroadcastEvent'].includes(id)) {
       target = '../../interfaces/schema-events.js';
@@ -450,6 +454,7 @@ function isBsbBaseImport(source: string): boolean {
 
 const SELF_SCHEMA_IMPORTS = new Set([
   '../../base/PluginConfig.js',
+  '../../interfaces/config-overrides.js',
   '../../interfaces/plugin-language.js',
   '../../interfaces/schema-events.js',
   '../../interfaces/schema-types.js',
@@ -1090,6 +1095,7 @@ function extractSchemaSource(
   outputLines.push('');
   outputLines.push(`const _pluginId = ${JSON.stringify(pluginDirName)};`);
   outputLines.push(`const _metadata = _Config && _Config.metadata ? (_Config as any).metadata : {};`);
+  outputLines.push('if ("envOverridePaths" in _metadata) throw new Error("Use pveOverridable on config fields");');
   outputLines.push(`if (_metadata.id && _metadata.id !== _pluginId) {`);
   outputLines.push(`  throw new Error(\`Plugin metadata id \${_metadata.id} does not match plugin directory \${_pluginId}\`);`);
   outputLines.push(`}`);
@@ -1114,10 +1120,6 @@ function extractSchemaSource(
   outputLines.push('      throw new Error("Config validationSchema does not expose export()");');
   outputLines.push('    }');
   outputLines.push('    (_schemaResult as any).configSchema = _exportSchema.call(_schema, "extended");');
-  outputLines.push('    if (Array.isArray(_metadata.envOverridePaths) && _metadata.envOverridePaths.length > 0) {');
-  outputLines.push('      const _extensions = (_schemaResult as any).configSchema.extensions ?? {};');
-  outputLines.push('      (_schemaResult as any).configSchema.extensions = { ..._extensions, bsb: { ...(_extensions.bsb ?? {}), envOverridePaths: _metadata.envOverridePaths } };');
-  outputLines.push('    }');
   outputLines.push('  }');
   outputLines.push('}');
   outputLines.push('');
@@ -1246,6 +1248,7 @@ async function main() {
 
       // Parse and write the schema JSON
       const schemaExport = loaded.__BSB_SCHEMA_RESULT as Record<string, unknown>;
+      if (schemaExport.configSchema) configOverridePaths(schemaExport.configSchema);
       schemaExport.pluginType = pluginType;
       if (capabilities) {
         schemaExport.capabilities = capabilities;

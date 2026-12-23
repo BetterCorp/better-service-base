@@ -4,7 +4,7 @@ const { pathToFileURL } = require('node:url');
 
 module.exports = async ({ pluginRoot }) => {
   const load = name => import(pathToFileURL(path.join(pluginRoot, 'lib/plugins/service-config-vault', name)).href);
-  const { VaultService } = await load('vault.js');
+  const { VaultService, overrideReview, overridesApproved } = await load('vault.js');
   const { decryptJson } = await load('crypto.js');
   const key = Buffer.alloc(32, 4);
   const sharedDrafts = new Map();
@@ -65,6 +65,32 @@ module.exports = async ({ pluginRoot }) => {
   for (const change of [{ targetProfileId: 'missing' }, { sourceProfileId: 'missing' }, { name: 'missing' }, { targetProfileId: 'shared-source', overwrite: true }]) {
     await assert.rejects(vault.copyProfilePlugin('admin', { ...input, ...change }), /not found|must differ/);
   }
+  // A grant belongs to one deployment, even for an identical catalog and alias.
+  const originalList = store.listPlugins;
+  const [catalog] = await store.listPlugins();
+  catalog.configSchema = { root: { kind: 'object', properties: {
+    host: { kind: 'string', metadata: { 'bsb.pveOverridable': true } },
+  } } };
+  store.listPlugins = async () => [catalog];
+  const authorized = { ...source, config: { host: 'local' }, allowEnvOverrides: true,
+    pveConsent: overrideReview(catalog), envOverridePaths: ['host'] };
+  const expected = { ...source, config: { host: 'local' } };
+  assert.equal(overridesApproved(authorized, catalog), true);
+  await vault.saveProfileDraft('admin', 'node', { events: { rabbit: authorized } });
+  const destination = { ...promoteInput, targetType: 'deployment', targetProfileId: 'other-node' };
+  await vault.copyProfilePlugin('admin', destination);
+  assert.deepEqual((await vault.getProfileDraft('other-node')).events.rabbit, expected);
+  const prior = { ...authorized, config: { host: 'prior' } };
+  await vault.saveProfileDraft('admin', 'other-node', { events: { rabbit: prior } });
+  await vault.copyProfilePlugin('admin', { ...destination, overwrite: true });
+  assert.deepEqual((await vault.getProfileDraft('other-node')).events.rabbit, expected);
+  await vault.saveApplicationProfileDraft('admin', 'shared-target', { events: { rabbit: expected } });
+  await vault.copyProfilePlugin('admin', { ...promoteInput, overwrite: true });
+  assert.deepEqual((await vault.getApplicationProfileDraft('shared-target')).events.rabbit, expected);
+  assert.deepEqual((await vault.getProfileDraft('node')).events.rabbit, authorized);
+  store.listPlugins = originalList;
+  drafts.delete('other-node');
+
   // Existing deployment-to-deployment callers need no new fields.
   await vault.saveProfileDraft('admin', 'node', { events: { rabbit: { ...source, enabled: false } } });
   await vault.copyProfilePlugin('admin', { sourceProfileId: 'node', targetProfileId: 'other-node', section: 'events', name: 'rabbit', overwrite: false });

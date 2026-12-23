@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import * as av from 'anyvali';
+import { configOverridePaths, pveOverridable } from '../nodejs/src/interfaces/config-overrides.ts';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -26,12 +27,11 @@ function fixture(t, providerId = id) {
       root: {
         kind: 'object', required: [], unknownKeys: 'strip',
         properties: {
-          enabled: { kind: 'bool', default: false },
+          enabled: { kind: 'bool', default: false, metadata: { 'bsb.pveOverridable': true } },
           options: { kind: 'object', default: {}, properties: { retries: { kind: 'int32', default: 0 } } },
         },
       },
     },
-    envOverridePaths: { name: 'SettingsPaths', paths: ['enabled', 'options.retries'] },
   };
   const manifest = { formatVersion: 1, schemas: [entry] };
   const pin = { package: providerId, version: provider.version, schemas: [entry.name] };
@@ -62,7 +62,7 @@ test('reads selected data without a JS entry and preserves nested defaults and o
   const result = f.read();
   const selected = result.packages.get(id);
   assert.deepEqual([...selected.keys()], ['Settings']);
-  assert.deepEqual(selected.get('Settings'), { document: f.entry.document, envOverridePaths: f.entry.envOverridePaths });
+  assert.deepEqual(selected.get('Settings'), { document: f.entry.document });
   assert.deepEqual(result.inputs, [
     `node_modules/${id}/package.json:${sha256(JSON.stringify(f.provider))}`,
     `node_modules/${id}/bsb/config-schemas.json:${f.pin.sha256}`,
@@ -113,9 +113,9 @@ test('checks pins again on reads and changes inputs on a deliberate update', t =
   assert.throws(f.read, /identity/);
 });
 
-test('a schema without a path export contributes no override metadata', t => {
+test('a schema without markers contributes no override metadata', t => {
   const f = fixture(t);
-  delete f.entry.envOverridePaths;
+  delete f.entry.document.root.properties.enabled.metadata;
   f.install();
   f.select();
   assert.deepEqual(f.read().packages.get(id).get('Settings'), { document: f.entry.document });
@@ -157,36 +157,36 @@ test('requires unique, present selections and named exports', t => {
   assert.throws(f.read, /Duplicate schema package export/);
 });
 
-test('override metadata must identify distinct scalar properties in the document', t => {
+test('legacy exports and root lists fail even when the package digest matches', t => {
   const f = fixture(t);
-  for (const paths of [['enabled', 'enabled'], ['options'], ['options.mode']]) {
-    f.entry.envOverridePaths.paths = paths;
-    f.install();
-    f.select();
-    assert.throws(f.read, /override/);
-  }
+  f.entry.envOverridePaths = { name: 'Paths', paths: ['enabled'] };
+  f.install();
+  f.select();
+  assert.throws(f.read, /Invalid schema package fields/);
+  delete f.entry.envOverridePaths;
+  f.entry.document.extensions = { bsb: { envOverridePaths: ['enabled'] } };
+  f.install();
+  f.select();
+  assert.throws(f.read, /Legacy envOverridePaths/);
 });
 
-test('optional object roots retain defaults and validate paths from the inner object', t => {
+test('both portable and extended optional roots retain defaults', t => {
   const f = fixture(t);
-  const inner = f.entry.document.root;
-  inner.properties.options = { kind: 'optional', inner: inner.properties.options };
-  f.entry.document.root = { kind: 'optional', inner, default: { enabled: false } };
-  f.install();
-  f.select();
-  assert.deepEqual(f.read().packages.get(id).get('Settings').document, f.entry.document);
-  f.entry.envOverridePaths.paths = ['options.missing'];
-  f.install();
-  f.select();
-  assert.throws(f.read, /Unknown config override path/);
+  for (const mode of ['extended', 'portable']) {
+    f.entry.document = av.optional(av.object({ enabled: pveOverridable(av.bool()) })).default({ enabled: false }).export(mode);
+    f.install();
+    f.select();
+    const document = f.read().packages.get(id).get('Settings').document;
+    assert.deepEqual(configOverridePaths(document), ['enabled']);
+    assert.deepEqual(av.importSchema(document).parse(undefined), { enabled: false });
+  }
 });
 
 test('only one optional wrapper around an object is supported at the root', t => {
   const f = fixture(t);
-  delete f.entry.envOverridePaths;
   const inner = f.entry.document.root;
   for (const root of [
-    { kind: 'nullable', inner }, { kind: 'optional' }, { kind: 'optional', schema: inner },
+    { kind: 'nullable', inner }, { kind: 'optional' }, { kind: 'optional', schema: inner, inner },
     { kind: 'optional', inner: { kind: 'optional', inner } },
     { kind: 'optional', inner: { kind: 'string' } },
     { kind: 'optional', inner: { kind: 'object', properties: [] } },
@@ -198,62 +198,39 @@ test('only one optional wrapper around an object is supported at the root', t =>
   }
 });
 
-const previewPaths = [
-  'betterportal.controlPlaneUrl',
-  'betterportal.serviceApiKey',
-  'betterportal.previewConfigKey',
-];
-
-function previewFixture(t) {
-  const f = fixture(t, '@betterportal/plugin-bsb');
-  const settings = av.optional(av.object({
-    controlPlaneUrl: av.string().default('https://example.test'),
-    serviceApiKey: av.optional(av.string()),
-    previewConfigKey: av.string().default('preview'),
+test('built extractor derives fields relative to each explicit config mount', t => {
+  const f = fixture(t);
+  f.entry.document = av.optional(av.object({
+    endpoint: pveOverridable(av.string().default('https://example.test')),
+    key: av.optional(pveOverridable(av.string())),
+    preview: pveOverridable(av.string().default('preview')),
     enabled: av.bool().default(true),
-  })).default({});
-  f.entry.document = settings.export('extended');
-  f.entry.envOverridePaths = { name: 'BetterPortalPreviewOverridePaths', paths: previewPaths };
+  })).default({}).export('extended');
   f.install();
   f.select();
-  return f;
-}
-
-test('preview metadata excludes neighboring settings, unknown paths and other scopes', t => {
-  const f = previewFixture(t);
-  for (const path of ['betterportal.enabled', 'betterportal.unknown', 'title', 'other.serviceApiKey', 'serviceApiKey']) {
-    f.entry.envOverridePaths.paths = [previewPaths[0], path, previewPaths[2]];
-    f.install();
-    f.select();
-    assert.throws(f.read, /override/);
-  }
-  f.entry.envOverridePaths = { name: 'OtherPaths', paths: previewPaths };
-  f.install();
-  f.select();
-  assert.throws(f.read, /Unknown config override/);
-});
-
-test('built extractor mounts only the named preview schema at betterportal', t => {
-  const f = previewFixture(t);
   const plugins = join(f.root, 'src/plugins');
   const base = dirname(createRequire(join(f.root, 'package.json')).resolve('@bsb/base/package.json'));
   const extractor = join(base, 'lib/scripts/extract-schemas-from-source.js');
   const source = `
 import { createConfigSchema } from '@bsb/base';
 import * as av from 'anyvali';
-import { Settings as Portal, BetterPortalPreviewOverridePaths } from '@betterportal/plugin-bsb';
+import { Settings as Portal } from '@example/settings';
 const ServiceConfig = av.object({
   title: av.string().default('Hello'),
-  betterportal: Portal,
+  settings: Portal,
 });
 export const Config = createConfigSchema({
-  name: 'Hello View', description: 'Example', envOverridePaths: BetterPortalPreviewOverridePaths,
+  name: 'Hello View', description: 'Example',
 }, ServiceConfig);
 export class Plugin {
   static Config = Config;
 }
 `;
   const variants = {
+    'service-nested': source.replace('settings: Portal,', 'settings: Portal, extra: av.optional(av.object({ copy: Portal })),'),
+
+    'service-local': source.replace('const ServiceConfig', 'const localFields = { label: av.string() }; const ServiceConfig')
+      .replace('settings: Portal,', 'settings: Portal, local: av.optional(av.object({ ...localFields })),'),
     'service-hello-view': source,
     'service-namespace': source.replace('as av from', 'as validation from').replaceAll('av.', 'validation.'),
     'service-named': source.replace('* as av', '{ object, string }').replaceAll('av.', ''),
@@ -271,20 +248,23 @@ export class Plugin {
   assert.equal(result.status, 0, result.stdout + result.stderr);
   for (const id of Object.keys(variants)) {
     const { configSchema } = JSON.parse(readFileSync(join(f.root, 'src/.bsb/schemas', id + '.json'), 'utf8'));
-    assert.deepEqual(configSchema.extensions.bsb.envOverridePaths, previewPaths);
-    assert.deepEqual(configSchema.root.properties.betterportal, f.entry.document.root);
+    assert.equal(configSchema.extensions.bsb, undefined);
+    const expected = ['settings.endpoint', 'settings.key', 'settings.preview'];
+    if (id === 'service-nested') expected.unshift('extra.copy.endpoint', 'extra.copy.key', 'extra.copy.preview');
+    assert.deepEqual(configOverridePaths(configSchema), expected);
+    assert.deepEqual(configSchema.root.properties.settings, f.entry.document.root);
     const schema = av.importSchema(configSchema);
     assert.deepEqual(schema.parse({}), {
-      title: 'Hello', betterportal: { enabled: true, controlPlaneUrl: 'https://example.test', previewConfigKey: 'preview' },
+      title: 'Hello', settings: { enabled: true, endpoint: 'https://example.test', preview: 'preview' },
     });
-    assert.equal(schema.parse({ betterportal: { enabled: false } }).betterportal.enabled, false);
+    assert.equal(schema.parse({ settings: { enabled: false } }).settings.enabled, false);
   }
   const plugin = join(plugins, 'service-hello-view');
   const { packages } = f.read();
   const generate = input => extractSchemaSource(input, 'service-hello-view', 'external', plugin, '@bsb/base', '1.0.0', packages);
   const inline = source.replace(/const ServiceConfig = av\.object[^;]+;/, '')
-    .replace('}, ServiceConfig);', '}, av.object({ betterportal: Portal }));');
-  assert.ok(!generate(inline).includes('@betterportal/plugin-bsb'));
+    .replace('}, ServiceConfig);', '}, av.object({ settings: Portal }));');
+  assert.ok(!generate(inline).includes('@example/settings'));
   for (const input of [
     source.replace("from 'anyvali'", "from 'other-library'"),
     source.replace("import * as av from 'anyvali';", ''),
@@ -293,16 +273,18 @@ export class Plugin {
     source.replace('av.object', 'av?.object'),
     variants['service-alias'].replace('object as shape', 'record as shape'),
     variants['service-alias'].replace('object as shape', 'type object as shape'),
-    source.replace(/av\.object\(\{[^;]+;/, 'av.object(properties);'),
+    source.replace(/av\.object\(\{[^;]+;/, 'av.object(propertiesUsing(Portal));'),
   ]) {
-    assert.throws(() => generate(input), /Expected a static service config/);
+    assert.throws(() => generate(input), /Expected a static service config/, input);
   }
-  assert.throws(() => generate(source.replace('betterportal: Portal', "['betterportal']: Portal")),
+  assert.throws(() => generate(source.replace('settings: Portal', 'settings: Portal, ...other')),
+    /explicit service properties/);
+  assert.throws(() => generate(source.replace('settings: Portal', 'settings: Portal, local: av.object({ ...Portal })')),
+    /Unsupported or ambiguous schema package reference/);
+  assert.throws(() => generate(source.replace('settings: Portal', "['settings']: Portal")),
     /explicit service properties/);
   for (const input of [
-    source.replace('betterportal: Portal', 'other: Portal'),
-    source.replace('}, ServiceConfig);', '}, Portal);'),
-    source.replace('betterportal: Portal', 'betterportal: Portal, betterportal: Portal'),
+    source.replace('settings: Portal', 'settings: Portal, settings: Portal'),
   ]) {
     assert.throws(() => generate(input), /service config property|named binding/);
   }

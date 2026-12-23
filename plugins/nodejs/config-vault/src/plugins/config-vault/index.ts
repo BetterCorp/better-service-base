@@ -450,11 +450,13 @@ function collectOverrideValues(
 ): number {
   let count = 0;
   for (const [key, value] of Object.entries(source)) {
+    if (!key || key.includes('.')) throw overrideError(obs, 'expected nested configuration keys');
     const path = prefix ? `${prefix}.${key}` : key;
     if (allowed.has(path)) {
+      if (value !== null && typeof value === 'object') throw overrideError(obs, 'expected a scalar field value');
       setOverrideValue(output, path, structuredClone(value));
       count += 1;
-    } else if (isPlainObject(value)) {
+    } else if (isPlainObject(value) && Object.keys(value).length > 0) {
       count += collectOverrideValues(value, allowed, path, output, obs, pluginPath);
     } else {
       throw overrideError(obs, `${pluginPath}.${path} is not declared as overrideable`);
