@@ -9,6 +9,8 @@ on:
       - .github/actions/build-node-image/**
       - .github/scripts/*release*
       - nodejs/Dockerfile
+      - nodejs/registry.yaml
+      - plugins/nodejs/bsb-registry/**
       - package-lock.json
   workflow_call:
     inputs:
@@ -174,5 +176,18 @@ jobs:
       - uses: ./.github/actions/build-node-image
         with:
           profile: node-vault
+          username: ${{ inputs.version && secrets.BC_CODE_USER || '' }}
+          token: ${{ inputs.version && secrets.BC_CODE_PACKAGE_TOKEN || '' }}
+
+  registry-image:
+    needs: [vault, extras, other]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-node-image
+        with:
+          profile: node-registry
           username: ${{ inputs.version && secrets.BC_CODE_USER || '' }}
           token: ${{ inputs.version && secrets.BC_CODE_PACKAGE_TOKEN || '' }}

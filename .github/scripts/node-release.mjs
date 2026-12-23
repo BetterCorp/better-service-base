@@ -87,8 +87,13 @@ function pack(id) {
 }
 
 function image(profile) {
-  assert(['node', 'node-vault'].includes(profile));
-  const selected = profile === 'node' ? core : [...core, ...extras];
+  const profiles = {
+    node: core,
+    'node-vault': [...core, ...extras],
+    'node-registry': [...core, 'observable-axiom', 'registry'],
+  };
+  assert(Object.hasOwn(profiles, profile), 'Unknown Node image profile');
+  const selected = profiles[profile];
   const dependencies = {};
   const runtime = { type: 'module', private: true, dependencies, scripts: {
     start: 'node node_modules/@bsb/base/lib/cli.js',

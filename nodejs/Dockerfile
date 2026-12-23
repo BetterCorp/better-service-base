@@ -115,5 +115,10 @@ CMD -
 FROM node AS node-vault
 EXPOSE 8080
 
+FROM node AS node-registry
+COPY --chown=node:node nodejs/registry.yaml /home/bsb/sec-config.yaml
+EXPOSE 3210
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=5 CMD node -e "fetch('http://127.0.0.1:' + (process.env.BSB_REGISTRY_HEALTH_PORT || '3210') + '/health', {signal: AbortSignal.timeout(4000)}).then(async r => process.exit(r.ok && (await r.json()).status === 'ok' ? 0 : 1)).catch(() => process.exit(1))"
+
 # Retain the default target for local source builds.
 FROM node AS standalone

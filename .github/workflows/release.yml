@@ -164,7 +164,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [node, node-vault]
+        profile: [node, node-vault, node-registry]
         registry: [Forgejo, DockerHub]
     continue-on-error: ${{ matrix.registry == 'DockerHub' }}
     env:

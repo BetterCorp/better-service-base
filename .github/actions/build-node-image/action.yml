@@ -3,7 +3,7 @@ description: Assemble and verify a release OCI archive without pushing
 inputs:
   profile:
     required: true
-    description: node or node-vault
+    description: node, node-vault or node-registry
   username:
     description: Forgejo username for tagged releases
   token:
@@ -21,6 +21,16 @@ runs:
       with:
         pattern: package-extra-*
         merge-multiple: true
+        path: packages
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      if: inputs.profile == 'node-registry'
+      with:
+        name: package-extra-observable-axiom
+        path: packages
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      if: inputs.profile == 'node-registry'
+      with:
+        name: package-other-registry
         path: packages
     - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       with:
@@ -51,6 +61,9 @@ runs:
           npm ls --omit=dev --all >/dev/null
           npm run plugins | grep -F "package: @bsb/config-vault@'"$BSB_VERSION"'"
         '
+        if [[ "$PROFILE" == node-registry ]]; then
+          bash "$GITHUB_WORKSPACE/.github/scripts/registry-release-smoke.sh" bsb:smoke
+        fi
         sha256sum image.tar manifest.json > SHA256SUMS
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
