@@ -18,6 +18,8 @@ export interface RuntimePluginDefinition {
   enabled?: boolean;
   override?: boolean;
   allowEnvOverrides?: boolean;
+  /** Server-side deployment consent, never included in runtime config. */
+  pveConsent?: string;
   envOverridePaths?: string[];
   filter?: string[];
   config?: Record<string, unknown>;

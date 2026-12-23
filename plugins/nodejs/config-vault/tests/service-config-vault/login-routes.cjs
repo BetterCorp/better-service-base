@@ -7,6 +7,7 @@ const { createHash } = require('node:crypto');
 
 module.exports = async ({ pluginRoot }) => {
   const av = await import('anyvali');
+  const { overrideReview } = await import(pathToFileURL(path.join(pluginRoot, 'lib/plugins/service-config-vault/vault.js')).href);
   const rabbitIdentity = av.object({
     platformKey: av.nullable(av.string()).default(null),
     uniqueId: av.nullable(av.string()).default('worker'),
@@ -264,11 +265,10 @@ module.exports = async ({ pluginRoot }) => {
           kind: 'service',
           source: 'manual',
           configSchema: {
-            extensions: { bsb: { envOverridePaths: ['host'] } },
             root: {
               kind: 'object',
               properties: {
-                host: { kind: 'string', metadata: { description: 'HTTP host' } },
+                host: { kind: 'string', metadata: { description: 'HTTP host', 'bsb.pveOverridable': true } },
                 network: { kind: 'object', properties: { retry: { kind: 'object', properties: { attempts: { kind: 'int', default: 3 } } } } },
                 ...rabbitIdentity.export('extended').root.properties,
                 port: { kind: 'int32', default: 3200, metadata: { description: 'HTTP port' } },
@@ -390,7 +390,7 @@ module.exports = async ({ pluginRoot }) => {
           applicationProfiles: [{ id: 'app-profile-1', applicationId: 'app-1', name: 'default', activeVersionId: null }],
           plugins: pluginCatalog,
           draft: { observable: {}, events: {}, services: {
-            api: { plugin: 'service-api', enabled: true, autoPinned: true, allowEnvOverrides: true, config: { credentials: { api: 'must-stay-secret' } } },
+            api: { plugin: 'service-api', enabled: true, autoPinned: true, allowEnvOverrides: true, pveConsent: overrideReview(pluginCatalog[0]), config: { credentials: { api: 'must-stay-secret' } } },
             worker: { plugin: 'service-api', enabled: false },
             oauth: { plugin: 'service-oauth', version: '1.0.0', enabled: true, config: {
               appsOAuth: { databaseUrl: 'postgresql://must-stay-secret', encryption: { key: 'must-stay-secret' } },
@@ -628,6 +628,7 @@ module.exports = async ({ pluginRoot }) => {
     assert.match(deploymentHtml, /state-badge disabled">Disabled/);
     assert.match(deploymentHtml, /state-badge disabled">Locked/);
     assert.match(deploymentHtml, /state-badge pending">ENV Overrides/);
+    assert.match(deploymentHtml, /name="pveReview" value="[a-f0-9]{64}"/);
     assert.match(deploymentHtml, /Draft only/);
     assert.match(deploymentHtml, /Inherited Config/);
     assert.match(deploymentHtml, /Create Override/);

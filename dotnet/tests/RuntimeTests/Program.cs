@@ -210,7 +210,12 @@ catch (JsonException) { }
 Console.WriteLine("PASS: profile merging and native implementation validation");
 try { configFixture.Load(JsonNode.Parse("""{"language":"python","services":{"worker":{}}}""")!.AsObject(), "default"); throw new Exception("Wrong host profile accepted"); }
 catch (JsonException) { }
-var overrideFixture = JsonNode.Parse("""{"default":{"services":{"worker":{"config":{"optional":null},"envOverridePaths":["allowed"]}}}}""")!.AsObject();
+var overrideFixture = JsonNode.Parse("""{"default":{"services":{"worker":{"config":{"optional":null},"envOverridePaths":["allowed","db.host"]}}}}""")!.AsObject();
+TestConfig.Overrides(overrideFixture, """{"services":{"worker":{"db":{"host":"local"}}}}""");
+try { TestConfig.Overrides(overrideFixture, """{"services":{"worker":{"allowed":{"child":true}}}}"""); throw new Exception("Object override accepted"); }
+catch (JsonException) { }
+try { TestConfig.Overrides(overrideFixture, """{"services":{"worker":{"db.host":"local"}}}"""); throw new Exception("Dotted override accepted"); }
+catch (JsonException) { }
 try { TestConfig.Overrides(overrideFixture,"""{"services":{"worker":{"optional":{}}}}"""); throw new Exception("Non-allowlisted empty object accepted"); }
 catch (JsonException) { }
 

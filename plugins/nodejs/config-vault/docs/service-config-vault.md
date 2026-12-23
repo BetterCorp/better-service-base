@@ -72,7 +72,7 @@ Admins should not hand-author this JSON in normal use. The profile page uses the
 
 The browser runs the plugin's portable AnyVali schema before submitting and attaches validation errors to the relevant fields. Vault repeats schema validation server-side when saving a profile plugin, applies defaults, coerces primitive HTML form values where safe, strips unknown object keys, and rejects invalid values before encrypting the draft. API callers cannot bypass schema validation.
 
-Plugin schemas may declare type-checked `envOverridePaths`. The deployment profile UI permits environment overrides only for plugins with declared paths, and requires an explicit per-plugin opt-in. The profile page lists the effective paths by plugin; the runtime client rejects all other override data.
+Plugins mark eligible scalar config fields with `pveOverridable(schema)`. The deployment profile UI permits environment overrides only for plugins with declared paths, and requires an explicit per-plugin opt-in. The profile page lists the effective paths by plugin; the runtime client rejects all other override data.
 
 AnyVali fields described with `{ sensitive: true, writeonly: true }` render as password controls and are never returned into editable page data. An unchanged blank control preserves the encrypted value; Replace permits a new value (including a schema-valid empty string), and disabling an optional sensitive field explicitly clears it.
 
@@ -135,3 +135,48 @@ service-config-vault:
 ```
 
 `registryToken`, `auditDatabaseUrl`, `auditSigningKey`, and `previousMasterKeys` are optional. Supply all connection strings, tokens, and keys through deployment secrets rather than checked-in config. `/health/live` checks the HTTP process; `/health/ready` (and the compatibility `/health`) checks the primary database, audit database, and audit-chain tail.
+
+## Upgrading Vault to 9.9
+
+The field marker is a breaking change. Vault derives allowed paths from
+the final config document. It accepts string, boolean, integer, floating-point, number and
+enum fields under static object properties. Optional and nullable wrappers
+preserve the path. Arrays, records, parent objects, unions, referenced
+fields, and markers in defaults or event documents cannot grant access.
+Use identifier-like property names with letters, digits, underscores or
+hyphens and a letter or underscore first. Dots separate path segments on
+the wire. Supply nested JSON objects in the environment. The limits are
+256 paths and 512 characters per path.
+
+1. Back up the catalog, encrypted drafts, active versions and deployment
+   bindings together. Inventory enabled overrides and pin the prior plugin
+   versions. Prepare a maintenance window for services that require them.
+2. Remove authored lists from providers and plugins. Mark only previously
+   approved scalar fields. Generate a new manifest, publish a new provider
+   version and update each consumer's exact version and SHA-256. Compare
+   derived paths at every mount against the prior approved set. Review
+   additions or renames separately. Rebuild consumers with the 9.9 SDK.
+3. Upgrade Vault and registry components before sending marked schemas.
+   Retain old catalog versions. Existing records remain readable in place.
+   Old `extensions.bsb.envOverridePaths` and a historical checkbox alone
+   yield no runtime grants. Existing processes and cached Vault responses
+   can retain prior grants. Stop consumers and isolate their previous
+   last-known-good caches before switching to the new policy.
+4. Import the new plugin versions. On each deployment profile, select the
+   plugin, review the marked fields, check **Allow environment overrides**,
+   save and publish the draft. Shared configuration cannot grant access.
+   Changing the reviewed catalog version or set of eligible paths requires
+   renewed approval, including for a floating version. Recheck pinned and
+   floating deployments independently.
+5. Start with a fresh Vault response. Compare the generated per-plugin
+   `envOverridePaths` with the reviewed set. Test a valid nested override
+   and a rejected sibling on a synthetic profile. Never log the values.
+   The Node, Go, Python, Rust and .NET clients receive the same generated
+   list and continue to validate the effective plugin config.
+
+For rollback, stop new publishers and consumers, restore the matching
+pre-upgrade catalog and encrypted profile snapshot together with the old
+binaries, pins and provider data, and refresh caches from that Vault.
+Reconcile subsequent edits before resuming writes. Do not mix old Vault
+readers with new consent records. Recheck each profile against the
+pre-upgrade grant inventory before restoring environment input.

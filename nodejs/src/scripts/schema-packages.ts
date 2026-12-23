@@ -1,3 +1,4 @@
+import { configOverridePaths } from '../interfaces/config-overrides.js';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { isBuiltin } from 'node:module';
@@ -9,17 +10,9 @@ const EXACT_VERSION = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-(?:alpha|beta|r
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const RESERVED = new Set(['constructor', 'prototype', '__proto__', 'default']);
 
-const PREVIEW_PATHS = new Set([
-  'betterportal.controlPlaneUrl',
-  'betterportal.serviceApiKey',
-  'betterportal.previewConfigKey',
-]);
-
 type Data = Record<string, unknown>;
 export interface PackageConfigSchema {
   document: Data;
-  serviceProperty?: 'betterportal';
-  envOverridePaths?: { name: string; paths: string[] };
 }
 export type SchemaPackages = Map<string, Map<string, PackageConfigSchema>>;
 
@@ -67,30 +60,7 @@ function readInstalled(root: string, parts: string[], inputs: string[], expected
   return data;
 }
 
-function overridePath(root: Data, value: unknown): string {
-  if (typeof value !== 'string' || value.length > 256) throw new Error('Invalid config override path');
-  let node = root;
-  for (const segment of value.split('.')) {
-    name(segment);
-    if (node.kind !== 'object' || !object(node.properties) || !Object.hasOwn(node.properties, segment)) {
-      throw new Error(`Unknown config override path: ${value}`);
-    }
-    const child = node.properties[segment];
-    if (!object(child)) throw new Error('Invalid config property');
-    node = child;
-    while (node.kind === 'optional' || node.kind === 'nullable') {
-      const inner = node.inner ?? node.schema;
-      if (!object(inner)) throw new Error('Invalid config property');
-      node = inner;
-    }
-  }
-  if (typeof node.kind !== 'string' || !['string', 'bool', 'int32', 'number', 'enum'].includes(node.kind)) {
-    throw new Error('Config overrides require a supported scalar property');
-  }
-  return value;
-}
-
-function readSchemas(provider: string, manifest: Data, selection: unknown): Map<string, PackageConfigSchema> {
+function readSchemas(manifest: Data, selection: unknown): Map<string, PackageConfigSchema> {
   fields(manifest, ['formatVersion', 'schemas']);
   if (manifest.formatVersion !== 1) throw new Error('Unsupported schema package format');
   const schemas = new Map<string, PackageConfigSchema>();
@@ -102,42 +72,25 @@ function readSchemas(provider: string, manifest: Data, selection: unknown): Map<
     return key;
   }
   for (const entry of list(manifest.schemas)) {
-    fields(entry, ['name', 'document', 'envOverridePaths']);
+    fields(entry, ['name', 'document']);
     const key = unique(entry.name);
     const document = entry.document;
     fields(document, ['anyvaliVersion', 'schemaVersion', 'root', 'definitions', 'extensions']);
     // Inspect the object for path checks only. Hydrate the original wrapper and its default.
     const root = object(document.root) && document.root.kind === 'optional'
-      ? document.root.inner : document.root;
-    if (document.anyvaliVersion !== '1.0' || document.schemaVersion !== '1.1'
+      ? document.root.inner ?? document.root.schema : document.root;
+    if ((object(document.root) && document.root.kind === 'optional' && Object.hasOwn(document.root, 'schema') && Object.hasOwn(document.root, 'inner'))
+      || document.anyvaliVersion !== '1.0' || document.schemaVersion !== '1.1'
       || (document.definitions !== undefined && !object(document.definitions))
       || !object(root) || root.kind !== 'object' || !object(root.properties)) {
       throw new Error(`Expected a versioned AnyVali object schema for ${key}`);
     }
-    if (document.extensions !== undefined) {
-      const ext = document.extensions;
-      if (!object(ext) || (ext.bsb !== undefined && (!object(ext.bsb) || Object.hasOwn(ext.bsb, 'envOverridePaths')))) {
-        throw new Error('Declare override paths separately from document extensions');
-      }
+    const extensions = document.extensions;
+    if (extensions !== undefined && (!object(extensions) || (extensions.bsb !== undefined && !object(extensions.bsb)))) {
+      throw new Error('Invalid config document extensions');
     }
-    const schema: PackageConfigSchema = { document };
-    if (entry.envOverridePaths !== undefined) {
-      const metadata = entry.envOverridePaths;
-      fields(metadata, ['name', 'paths']);
-      // This export names service paths. Verify the same mount again in the source binding.
-      const preview = provider === '@betterportal/plugin-bsb' && metadata.name === 'BetterPortalPreviewOverridePaths';
-      const pathRoot = preview ? { kind: 'object', properties: { betterportal: root } } : root;
-      const paths = list(metadata.paths).map(value => overridePath(pathRoot, value));
-      if (preview) {
-        if (paths.length !== PREVIEW_PATHS.size || paths.some(path => !PREVIEW_PATHS.has(path))) {
-          throw new Error('Expected only the three BetterPortal preview override paths');
-        }
-        schema.serviceProperty = 'betterportal';
-      }
-      if (new Set(paths).size !== paths.length) throw new Error('Duplicate config override path');
-      schema.envOverridePaths = { name: unique(metadata.name), paths };
-    }
-    schemas.set(key, schema);
+    configOverridePaths(document);
+    schemas.set(key, { document });
   }
   const selected = new Map<string, PackageConfigSchema>();
   for (const key of list(selection).map(name)) {
@@ -172,7 +125,7 @@ export function readSchemaPackages(root: string): { packages: SchemaPackages; in
       throw new Error(`Installed package identity or ${SUBPATH} export mismatch for ${id}`);
     }
     const manifest = readInstalled(root, [...dir, 'bsb', 'config-schemas.json'], inputs, pin.sha256);
-    packages.set(id, readSchemas(id, manifest, pin.schemas));
+    packages.set(id, readSchemas(manifest, pin.schemas));
   }
   return { packages, inputs };
 }

@@ -60,6 +60,19 @@ func TestVaultCacheAndValidation(t *testing.T) {
 	if err := p.apply(result); err != nil {
 		t.Fatal(err)
 	}
+	result.Config["default"].(map[string]any)["services"].(map[string]any)["worker"].(map[string]any)["envOverridePaths"] = []any{"db.host"}
+	t.Setenv("BSB_CONFIG_OVERRIDES", `{"services":{"worker":{"db":{"host":"local"}}}}`)
+	if err := p.apply(result); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BSB_CONFIG_OVERRIDES", `{"services":{"worker":{"db.host":"local"}}}`)
+	if err := p.apply(result); err == nil {
+		t.Fatal("accepted ambiguous dotted key")
+	}
+	t.Setenv("BSB_CONFIG_OVERRIDES", `{"services":{"worker":{"db":{"host":[]}}}}`)
+	if err := p.apply(result); err == nil {
+		t.Fatal("accepted array override")
+	}
 	t.Setenv("BSB_CONFIG_OVERRIDES", `{"services":{"worker":{"secret":"replacement"}}}`)
 	if err := p.apply(result); err == nil {
 		t.Fatal("accepted unauthorized override")

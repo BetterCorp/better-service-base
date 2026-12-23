@@ -12,6 +12,7 @@
  */
 
 import * as fs from 'fs';
+import { configOverridePaths } from '../interfaces/config-overrides.js';
 import * as path from 'path';
 import { getModuleDir, isMainModule, toImportUrl } from '../base/module-runtime.js';
 
@@ -196,23 +197,19 @@ async function main() {
         schemas.capabilities = capabilities;
       }
 
+      if (metadata && 'envOverridePaths' in metadata) throw new Error('Use pveOverridable on config fields');
       if (Plugin.Config) {
         try {
           const configInstance = new Plugin.Config('', '', '', '');
           if (configInstance.validationSchema && typeof configInstance.validationSchema === 'object') {
             schemas.configSchema = (configInstance.validationSchema as { export: (mode?: 'portable' | 'extended') => unknown }).export('extended');
-            if (Array.isArray(metadata?.envOverridePaths) && metadata.envOverridePaths.length > 0) {
-              const extensions = schemas.configSchema.extensions ?? {};
-              schemas.configSchema.extensions = {
-                ...extensions,
-                bsb: { ...(extensions.bsb ?? {}), envOverridePaths: metadata.envOverridePaths },
-              };
-            }
           }
         } catch {
           // Optional: if config schema extraction fails, keep going
         }
       }
+
+      if (schemas.configSchema) configOverridePaths(schemas.configSchema);
 
       // Write to file using plugin directory name (not display name)
       const outputPath = path.join(schemasDir, `${pluginId}.json`);

@@ -5,41 +5,10 @@ import type { SchemaPackages } from './schema-packages.js';
 const IMPORTER = '__bsbImportConfigDocument';
 
 // Match the call to an imported value, independent of the local AnyVali alias.
-function isObjectFactory(callee: ts.Expression, factories: ReadonlySet<string>): boolean {
+function isFactory(callee: ts.Expression, factories: ReadonlySet<string>): boolean {
   if (ts.isIdentifier(callee)) return factories.has(callee.text);
   return ts.isPropertyAccessExpression(callee) && !callee.questionDotToken
-    && ts.isIdentifier(callee.expression) && callee.name.text === 'object'
-    && factories.has(`${callee.expression.text}.object`);
-}
-
-// Resolve only an inline object call or a single top-level const holding that call.
-function serviceProperty(
-  argument: ts.Expression, file: ts.SourceFile, key: string, factories: ReadonlySet<string>,
-): ts.Identifier {
-  let expression: ts.Expression | undefined = argument;
-  if (ts.isIdentifier(argument)) {
-    const declarations = file.statements.filter(ts.isVariableStatement)
-      .filter(statement => statement.declarationList.flags & ts.NodeFlags.Const)
-      .flatMap(statement => [...statement.declarationList.declarations])
-      .filter(decl => ts.isIdentifier(decl.name) && decl.name.text === argument.text);
-    expression = declarations.length === 1 ? declarations[0].initializer : undefined;
-  }
-  const call = expression && ts.isCallExpression(expression) ? expression : undefined;
-  if (!call || call.questionDotToken || !isObjectFactory(call.expression, factories)
-    || !call.arguments.length || !ts.isObjectLiteralExpression(call.arguments[0])) {
-    throw new Error('Expected a static service config using bsb.object or the AnyVali object import');
-  }
-  let binding: ts.Identifier | undefined;
-  for (const prop of call.arguments[0].properties) {
-    if (!ts.isPropertyAssignment(prop) || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))) {
-      throw new Error('Package config requires explicit service properties');
-    }
-    if (prop.name.text !== key) continue;
-    if (binding || !ts.isIdentifier(prop.initializer)) throw new Error(`Expected one named binding for ${key}`);
-    binding = prop.initializer;
-  }
-  if (!binding) throw new Error(`Missing service config property ${key}`);
-  return binding;
+    && ts.isIdentifier(callee.expression) && factories.has(`${callee.expression.text}.${callee.name.text}`);
 }
 
 /**
@@ -59,6 +28,7 @@ export function bindPackageConfig(
   const configs: ts.CallExpression[] = [];
   let hasFactory = false;
   const objectFactories = new Set<string>();
+  const wrappers = new Set<string>();
   for (const statement of file.statements) {
     if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
       const provider = statement.moduleSpecifier.text;
@@ -68,14 +38,20 @@ export function bindPackageConfig(
         if (named.elements.some(item => !item.isTypeOnly && !item.propertyName && item.name.text === 'bsb')) {
           objectFactories.add('bsb.object');
         }
+        for (const item of named.elements) {
+          if (!item.isTypeOnly && !item.propertyName && ['optional', 'nullable'].includes(item.name.text)) wrappers.add(item.name.text);
+        }
         hasFactory ||= named.elements.some(item => !item.isTypeOnly && !item.propertyName && item.name.text === 'createConfigSchema');
       }
       if (provider === 'anyvali' && clause && !clause.isTypeOnly && !clause.name && named && !statement.attributes) {
         if (ts.isNamespaceImport(named)) {
           objectFactories.add(`${named.name.text}.object`);
+          wrappers.add(`${named.name.text}.optional`);
+          wrappers.add(`${named.name.text}.nullable`);
         } else {
           for (const item of named.elements) {
             const imported = item.propertyName ?? item.name;
+            if (!item.isTypeOnly && ['optional', 'nullable'].includes(imported.text)) wrappers.add(item.name.text);
             if (!item.isTypeOnly && ts.isIdentifier(imported) && imported.text === 'object') {
               objectFactories.add(item.name.text);
             }
@@ -110,36 +86,60 @@ export function bindPackageConfig(
     throw new Error('Package config requires a single static Config bound to createConfigSchema(metadata, schema)');
   }
   const metadata = call.arguments[0];
-  const argument = call.arguments[1];
-  const direct = ts.isIdentifier(argument) && bindings.has(argument.text);
-  const schema = direct ? argument : serviceProperty(argument, file, 'betterportal', objectFactories);
-  const binding = bindings.get(schema.text);
-  const selected = binding && packages.get(binding.provider)?.get(binding.name);
-  if (!binding || !selected) throw new Error(`No selected schema for ${schema.text}`);
-  const expectedProperty = direct ? undefined : 'betterportal';
-  if (selected.serviceProperty !== expectedProperty) {
-    throw new Error('Schema package does not match the declared service config property');
-  }
-  assertSafeSchemaDocument(selected.document);
-
-  // Only JSON values are substituted. Never splice provider names or source into code.
   const edits = new Map<ts.Node, string>();
   for (const statement of imports) edits.set(statement, '');
-  edits.set(schema, `${IMPORTER}(${JSON.stringify(selected.document)})`);
-  let hasOverrides = false;
   for (const prop of metadata.properties) {
     if (!ts.isPropertyAssignment(prop) || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))) {
       throw new Error('Package config requires explicit metadata properties');
     }
-    if (prop.name.text !== 'envOverridePaths') continue;
-    const paths = selected.envOverridePaths;
-    const ref = ts.isIdentifier(prop.initializer) && bindings.get(prop.initializer.text);
-    if (hasOverrides || !paths || !ref || ref.provider !== binding.provider || ref.name !== paths.name) {
-      throw new Error('Expected the matching named envOverridePaths export');
-    }
-    hasOverrides = true;
-    edits.set(prop.initializer, JSON.stringify(paths.paths));
+    if (prop.name.text === 'envOverridePaths') throw new Error('Use pveOverridable on config fields');
   }
+
+  // Substitute data only at statically known config mounts. The normal recursive
+  // validator still checks all remaining source, including local field expressions.
+  const declarations = file.statements.filter(ts.isVariableStatement)
+    .filter(statement => statement.declarationList.flags & ts.NodeFlags.Const)
+    .flatMap(statement => [...statement.declarationList.declarations]);
+  const seen = new Set<ts.Node>();
+  let substitutions = 0;
+  function mount(node: ts.Expression, depth: number): void {
+    if (depth > 64) throw new Error('Schema package mount is too deep');
+    if (ts.isIdentifier(node)) {
+      const binding = bindings.get(node.text);
+      if (binding) {
+        const selected = packages.get(binding.provider)?.get(binding.name);
+        if (!selected) throw new Error(`No selected schema for ${node.text}`);
+        assertSafeSchemaDocument(selected.document);
+        // Only the checked JSON document is inlined. Never load the provider module.
+        edits.set(node, `${IMPORTER}(${JSON.stringify(selected.document)})`);
+        substitutions++;
+        return;
+      }
+      const matches = declarations.filter(decl => ts.isIdentifier(decl.name) && decl.name.text === node.text);
+      if (matches.length === 1 && matches[0].initializer && !seen.has(matches[0])) {
+        seen.add(matches[0]);
+        mount(matches[0].initializer, depth + 1);
+      }
+      return;
+    }
+    if (!ts.isCallExpression(node) || node.questionDotToken) return;
+    if (isFactory(node.expression, wrappers) && node.arguments.length === 1) {
+      mount(node.arguments[0], depth + 1);
+      return;
+    }
+    if (!isFactory(node.expression, objectFactories) || !node.arguments.length || !ts.isObjectLiteralExpression(node.arguments[0])) return;
+    const keys = new Set<string>();
+    for (const prop of node.arguments[0].properties) {
+      if (!ts.isPropertyAssignment(prop) || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))) {
+        throw new Error('Package config requires explicit service properties');
+      }
+      if (keys.has(prop.name.text)) throw new Error('Duplicate service config property');
+      keys.add(prop.name.text);
+      mount(prop.initializer, depth + 1);
+    }
+  }
+  mount(call.arguments[1], 0);
+  if (!substitutions) throw new Error('Expected a static service config with a named schema package binding');
 
   // Reject other uses (including calls and static event roots) and name collisions.
   const reserved = (id: string) => bindings.has(id) || id === IMPORTER;

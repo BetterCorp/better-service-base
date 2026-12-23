@@ -1,7 +1,7 @@
 import { unwrapSchema as unwrapSchemaNode, sensitiveSchemaPaths } from './schema-secrets.js';
 import { normalizePluginLanguage, type PluginLanguage, type Observable } from '@bsb/base';
 import * as av from 'anyvali';
-import { assertSafeSchemaDocument as assertSafePortableSchema } from '@bsb/base';
+import { configOverridePaths, assertNoConfigOverrides } from '@bsb/base';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -552,7 +552,7 @@ export class VaultService {
   async createPlugin(userId: string, input: Omit<PluginCatalogRecord, 'id' | 'createdAt'>): Promise<PluginCatalogRecord> {
     const normalizedInput = normalizePluginCatalogInput(input);
     assertSafeSchemaDocument(normalizedInput.configSchema);
-    assertSafeSchemaDocument(normalizedInput.eventSchema);
+    assertNoConfigOverrides(normalizedInput.eventSchema);
     if (!normalizedInput.name.trim()) throw new Error('Plugin name is required');
     if (!normalizedInput.pluginId.trim()) throw new Error('Plugin id is required');
     if (!normalizedInput.version.trim()) throw new Error('Plugin version is required');
@@ -586,7 +586,7 @@ export class VaultService {
   async createPrivatePlugin(userId: string, input: PrivatePluginUploadInput): Promise<{ plugin: PluginCatalogRecord; keyId?: string; secret?: string }> {
     const parsed = privatePluginFromSchema(input);
     assertSafeSchemaDocument(parsed.configSchema);
-    assertSafeSchemaDocument(parsed.eventSchema);
+    assertNoConfigOverrides(parsed.eventSchema);
     const previousPlugins = await this.store.listPlugins();
     const versions = previousPlugins.filter((plugin) => plugin.pluginId === parsed.pluginId && (plugin.language ?? 'nodejs') === parsed.language);
     const existing = versions.find((plugin) => plugin.version === parsed.version);
@@ -798,7 +798,7 @@ export class VaultService {
     await this.clearFailures(attemptKey);
     const input = privatePluginPublishInput(rawInput);
     assertSafeSchemaDocument(input.configSchema);
-    assertSafeSchemaDocument(input.eventSchema);
+    assertNoConfigOverrides(input.eventSchema);
     if (input.language !== (publisher.language ?? 'nodejs') || input.pluginId !== publisher.pluginId || input.org !== publisher.org || input.packageName !== publisher.packageName || input.kind !== publisher.kind) {
       await this.audit(`publisher:${publisher.tokenId}`, 'plugin.publish.identity.rejected', publisher.pluginId, {
         requestedPluginId: input.pluginId,
@@ -1065,6 +1065,7 @@ export class VaultService {
       overridePaths?: string[];
       sensitiveClearPaths?: string[];
       allowEnvOverrides?: boolean;
+      pveReview?: string;
     },
   ): Promise<void> {
     validateConfigName(input.name);
@@ -1088,11 +1089,14 @@ export class VaultService {
       package: catalog.packageName ?? undefined,
       version: input.version ? catalog.version : undefined,
     };
-    if (input.allowEnvOverrides) {
+    if (input.allowEnvOverrides === true) {
       if (envOverridePathsFromSchema(catalog.configSchema).length === 0) {
         throw new Error(`Plugin ${catalog.pluginId} does not declare environment override paths`);
       }
+      const review = overrideReview(catalog);
+      if (input.pveReview !== review) throw new Error('Review the current plugin override fields before enabling overrides');
       entry.allowEnvOverrides = true;
+      entry.pveConsent = review;
     }
     if (input.overridePaths) entry.override = true;
     if (input.baseEnabled === undefined || input.enabled !== undefined) {
@@ -2087,21 +2091,8 @@ function validateAnyValiNode(
 
 function assertSafeSchemaDocument(document: Record<string, unknown> | null): void {
   if (!document) return;
-  assertSafePortableSchema(document);
+  configOverridePaths(document);
   assertSafeVaultSchemaRenderCost(document);
-  const root = objectField(objectField(document.root) ?? document);
-  const paths = envOverridePathsFromSchema(document);
-  if (paths.length > 256) throw new Error('Config schema declares too many environment override paths');
-  const seen = new Set<string>();
-  for (const path of paths) {
-    if (path.length > 512) throw new Error('Config schema environment override path is too long');
-    safePathParts(path);
-    if (seen.has(path)) throw new Error(`Config schema declares duplicate environment override path ${path}`);
-    seen.add(path);
-    const node = root ? schemaNodeAtPath(root, path) : null;
-    if (!node) throw new Error(`Config schema environment override path ${path} does not exist`);
-    if (node.kind === 'object') throw new Error(`Config schema environment override path ${path} must reference a value, array, or record`);
-  }
 }
 
 function assertSafeVaultSchemaRenderCost(document: Record<string, unknown>): void {
@@ -2175,15 +2166,37 @@ function addVaultSchemaControls(budget: { controls: number }, count: number): vo
   }
 }
 
+/** Historical catalogs stay readable. An old list never confers new permissions. */
 export function envOverridePathsFromSchema(document: Record<string, unknown> | null | undefined): string[] {
-  const extensions = objectField(document?.extensions);
-  const bsb = objectField(extensions?.bsb);
-  const paths = bsb?.envOverridePaths;
-  if (paths === undefined) return [];
-  if (!Array.isArray(paths) || paths.some((path) => typeof path !== 'string' || !path)) {
-    throw new Error('Config schema environment override paths must be a non-empty string array');
+  const bsb = objectField(objectField(document?.extensions)?.bsb);
+  if (!document || (bsb && Object.hasOwn(bsb, 'envOverridePaths'))) return [];
+  return configOverridePaths(document);
+}
+
+// This is a stale-form check, not a credential. Only the authenticated plugin
+// editor records the consent in the encrypted deployment profile.
+export function overrideReview(catalog?: PluginCatalogRecord): string {
+  if (!catalog) return '';
+  const paths = envOverridePathsFromSchema(catalog.configSchema);
+  if (!paths.length) return '';
+  return createHash('sha256').update(JSON.stringify([
+    catalog.id, catalog.org, catalog.pluginId, catalog.packageName, catalog.language ?? 'nodejs',
+    catalog.kind, catalog.version, paths,
+  ])).digest('hex');
+}
+
+export function overridesApproved(entry?: RuntimePluginDefinition, catalog?: PluginCatalogRecord): boolean {
+  return entry?.allowEnvOverrides === true && !!entry.pveConsent && entry.pveConsent === overrideReview(catalog);
+}
+
+export function assertNoDraftGrants(config: RuntimeConfigDefinition): void {
+  for (const section of [config.services, config.events, config.observable]) {
+    for (const entry of Object.values(section ?? {})) {
+      if (!isPlainObject(entry) || ['allowEnvOverrides', 'envOverridePaths', 'pveConsent'].some(key => Object.hasOwn(entry, key))) {
+        throw new Error('Use the deployment plugin editor to grant environment overrides');
+      }
+    }
   }
-  return paths as string[];
 }
 
 function schemaNodeAtPath(root: Record<string, unknown>, path: string): Record<string, unknown> | null {
@@ -2562,9 +2575,10 @@ function normalizeRuntimeSection(
       normalized.config = validateAnyValiNode(root, entry.config ?? {}, `${sectionName}.${name}.config`, catalog.configSchema) as Record<string, unknown>;
     }
     const envOverridePaths = envOverridePathsFromSchema(catalog?.configSchema);
-    if (entry.allowEnvOverrides && envOverridePaths.length > 0) normalized.envOverridePaths = envOverridePaths;
+    if (entry.enabled !== false && overridesApproved(entry, catalog)) normalized.envOverridePaths = envOverridePaths;
     else delete normalized.envOverridePaths;
     delete normalized.allowEnvOverrides;
+    delete normalized.pveConsent;
     delete normalized.override;
     delete normalized.autoPinned;
     if (!normalized.package) delete normalized.package;
@@ -2598,7 +2612,11 @@ function mergePluginSection(
 ): Record<string, RuntimePluginDefinition> {
   const output: Record<string, RuntimePluginDefinition> = {};
   for (const [name, plugin] of Object.entries(shared ?? {})) {
-    defineSafeProperty(output, name, cloneJson(plugin) as RuntimePluginDefinition);
+    const inherited = cloneJson(plugin) as RuntimePluginDefinition;
+    delete inherited.allowEnvOverrides;
+    delete inherited.pveConsent;
+    delete inherited.envOverridePaths;
+    defineSafeProperty(output, name, inherited);
   }
   for (const [name, plugin] of Object.entries(local ?? {})) {
     const base = output[name];

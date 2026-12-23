@@ -71,8 +71,13 @@ public abstract class JsonConfigProvider(PluginConstructorArgs args) : BSBConfig
                 {
                     foreach (var (key, child) in value)
                     {
+                        if (key.Length == 0 || key.Contains('.')) throw new JsonException("Expected nested configuration keys");
                         var path = prefix.Length == 0 ? key : $"{prefix}.{key}";
-                        if (paths.Contains(path)) continue;
+                        if (paths.Contains(path))
+                        {
+                            if (child is JsonObject or JsonArray) throw new JsonException("Expected a scalar override");
+                            continue;
+                        }
                         if (child is JsonObject { Count: > 0 } nested) ValidatePaths(nested, path);
                         else throw new JsonException($"Override path is not permitted: {name}.{path}");
                     }

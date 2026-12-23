@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as av from 'anyvali';
+import { configOverridePaths, pveOverridable } from '../../interfaces/config-overrides.js';
 import { assertSafeSchemaDocument } from '../../interfaces/schema-safety.js';
 import { exportPortableSchema, importPortableSchema } from '../../interfaces/schema-types.js';
 import { extractSchemaSource } from '../../scripts/extract-schemas-from-source.js';
@@ -34,15 +35,14 @@ describe('external config schema data', () => {
         }));
         const settings = av.object({
           title: av.string().default('Welcome'),
-          enabled: av.bool().default(true),
-          options: av.object({ retries: av.int32().default(3) }, { unknownKeys: 'strip' }).default({}),
+          enabled: pveOverridable(av.bool().default(true)),
+          options: av.object({ retries: pveOverridable(av.int32().default(3)) }, { unknownKeys: 'strip' }).default({}),
         }, { unknownKeys: 'strip' });
         const original = shape === 'object' ? settings : shape === 'optional'
           ? av.optional(settings) : av.optional(settings).default({});
         const paths = ['enabled', 'options.retries'];
         const data = JSON.stringify({ formatVersion: 1, schemas: [{
           name: 'StandardConfigSchema', document: exportPortableSchema(original),
-          envOverridePaths: { name: 'StandardEnvOverridePaths', paths },
         }] });
         fs.writeFileSync(path.join(installed, subpath), data);
         fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
@@ -62,10 +62,9 @@ describe('external config schema data', () => {
   import { createConfigSchema } from '@bsb/base';
   import {
     StandardConfigSchema as Settings,
-    StandardEnvOverridePaths as Paths,
   } from '@example/settings';
   export const Config = createConfigSchema({
-    name: 'Example', description: 'Synthetic config', envOverridePaths: Paths,
+    name: 'Example', description: 'Synthetic config',
   }, Settings);
   export class Plugin {
     static Config = Config;
@@ -75,11 +74,11 @@ describe('external config schema data', () => {
         const generate = (input: string) => extractSchemaSource(
           input, 'service-example', 'external', dir, pathToFileURL(base).href, '2.0.0', packages,
         );
-        // Both metadata keys have the same spelling as imported values.
-        const aliases = source.replace(/\bSettings\b/g, 'name').replace(/\bPaths\b/g, 'description');
+        // The metadata key has the same spelling as an imported value.
+        const aliases = source.replace(/\bSettings\b/g, 'name');
         const generated = generate(aliases);
         assert.ok(!generated.includes(provider));
-        for (const expression of ['name', 'description', '{ name }', '{ [name]: true }', 'name.value']) {
+        for (const expression of ['name', '{ name }', '{ [name]: true }', 'name.value']) {
           const extra = `const extra = ${expression};\n`;
           assert.throws(() => generate(aliases.replace('export const Config', extra + 'export const Config')),
             /Unsupported or ambiguous schema package reference/);
@@ -91,7 +90,7 @@ describe('external config schema data', () => {
         assert.equal(result.displayName, 'Example');
         assert.equal(result.version, '2.0.0');
         assert.deepEqual(result.events, {});
-        assert.deepEqual(result.configSchema.extensions.bsb.envOverridePaths, paths);
+        assert.deepEqual(configOverridePaths(result.configSchema), paths);
         const imported = importPortableSchema(result.configSchema);
         assert.deepEqual(result.configSchema.root, exportPortableSchema(original).root);
         if (shape !== 'object') assert.deepEqual(imported.parse(undefined), original.parse(undefined));
@@ -99,7 +98,7 @@ describe('external config schema data', () => {
         assert.deepEqual(imported.parse({ enabled: false, options: { retries: 0 } }),
           { title: 'Welcome', enabled: false, options: { retries: 0 } });
         assert.throws(() => generate(source.replace('StandardConfigSchema', 'OtherConfigSchema')), /No selected schema/);
-        assert.throws(() => generate(source.replace('StandardEnvOverridePaths', 'OtherPaths')), /matching named/);
+        assert.throws(() => generate(source.replace('description:', 'envOverridePaths:')), /pveOverridable/);
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }

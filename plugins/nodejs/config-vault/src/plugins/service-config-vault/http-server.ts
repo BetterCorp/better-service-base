@@ -27,7 +27,7 @@ import {
   type H3Event,
 } from 'h3';
 import type { Observable } from '@bsb/base';
-import { envOverridePathsFromSchema, type VaultService } from './vault.js';
+import { assertNoDraftGrants, overrideReview, overridesApproved, envOverridePathsFromSchema, type VaultService } from './vault.js';
 import type { RuntimeConfigDefinition, RuntimePluginDefinition } from './types.js';
 import { readAndValidateBody, sanitizeValidationIssue, validatedBody } from './http-validation.js';
 
@@ -530,6 +530,7 @@ export class VaultHttpServer {
       const body = await readBody<Record<string, unknown>>(event);
       const config = parseJsonObject(body.config) as RuntimeConfigDefinition | undefined;
       if (!config) throw new Error('Config must be a JSON object');
+      assertNoDraftGrants(config);
       await this.options.vault.saveProfileDraft(user.userId, String(body.profileId ?? ''), config);
       return { success: true };
     }));
@@ -636,6 +637,7 @@ export class VaultHttpServer {
         overridePaths: parseStringArray(body.overridePaths),
         sensitiveClearPaths: parseStringArray(body.sensitiveClearPaths),
         allowEnvOverrides: parseOptionalBoolean(body.allowEnvOverrides),
+        pveReview: stringOrUndefined(body.pveReview),
       });
       setResponseStatus(event, 202);
       return { success: true };
@@ -1798,8 +1800,8 @@ function lockedBadge(entry: RuntimePluginDefinition): string {
   return entry.autoPinned ? '<span class="state-badge disabled">Locked</span>' : '';
 }
 
-function envOverridesBadge(entry: RuntimePluginDefinition): string {
-  return entry.allowEnvOverrides ? '<span class="state-badge pending">ENV Overrides</span>' : '';
+function envOverridesBadge(approved: boolean): string {
+  return approved ? '<span class="state-badge pending">ENV Overrides</span>' : '';
 }
 
 function hasConfigEntries(config: RuntimeConfigDefinition): boolean {
@@ -1851,6 +1853,7 @@ function addPluginForm(data: DeploymentProfileData, redirect: string): string {
       <input type="hidden" name="config">
       <input type="hidden" name="sensitiveClearPaths">
       <input type="hidden" name="allowEnvOverrides" value="false">
+      <input type="hidden" name="pveReview" value="">
       <div class="form-grid">
         <label>Plugin<select data-plugin-picker required>${configurablePlugins.map((plugin) => `<option value="${escapeHtml(plugin.id)}">${escapeHtml(pluginDisplayName(plugin))} ${escapeHtml(plugin.version)} (${escapeHtml(plugin.language ?? 'nodejs')})</option>`).join('')}</select></label>
         <label>Type<input name="typeDisplay" disabled></label>
@@ -1919,7 +1922,7 @@ function configSectionEditor(
       const updateCatalog = lockedUpdateCatalog(entry, latestCatalog);
       const pluginLabel = catalog ? pluginDisplayName(catalog) : entry.plugin;
       return `<details class="plugin-card">
-        <summary><span>${escapeHtml(name)}</span><span class="actions"><span class="chip">${escapeHtml(pluginLabel)} ${escapeHtml(entry.version ?? catalog?.version ?? '')}</span>${enabledBadge(entry.enabled)}${lockedBadge(entry)}${envOverridesBadge(entry)}</span></summary>
+        <summary><span>${escapeHtml(name)}</span><span class="actions"><span class="chip">${escapeHtml(pluginLabel)} ${escapeHtml(entry.version ?? catalog?.version ?? '')}</span>${enabledBadge(entry.enabled)}${lockedBadge(entry)}${envOverridesBadge(overridesApproved(entry, catalog))}</span></summary>
         <div class="plugin-card-body">
         <form data-api="/api/profile-plugins" data-redirect="${escapeHtml(redirect)}" data-config-form data-current-catalog-id="${escapeHtml(catalog?.id ?? '')}" data-update-catalog-id="${escapeHtml(updateCatalog?.id ?? '')}" data-current-config="${escapeHtml(JSON.stringify(redactSensitiveConfig(catalog?.configSchema, entry.config ?? {})))}">
           <input type="hidden" name="profileId" value="${escapeHtml(data.profile.id)}">
@@ -1931,12 +1934,13 @@ function configSectionEditor(
           <input type="hidden" name="config">
           <input type="hidden" name="sensitiveClearPaths">
           <input type="hidden" name="allowEnvOverrides" value="false">
+          <input type="hidden" name="pveReview" value="${overrideReview(catalog)}">
           <div class="form-grid">
             ${input('displayName', 'Config Name', false, name).replace('name="displayName"', 'name="displayName" disabled')}
             ${input('pluginDisplay', 'Plugin', false, pluginLabel).replace('name="pluginDisplay"', 'name="pluginDisplay" disabled')}
             <label>Enabled<select name="enabled">${entry.enabled ? '<option value="true" selected>Enabled</option><option value="false">Disabled</option>' : '<option value="true">Enabled</option><option value="false" selected>Disabled</option>'}</select></label>
             <label class="schema-toggle"><input type="checkbox" data-version-lock ${entry.version ? 'checked' : ''}>Lock Version ${escapeHtml(entry.version ?? catalog?.version ?? 'latest')}</label>
-            ${envOverrideControl(catalog?.configSchema, entry.allowEnvOverrides === true)}
+            ${envOverrideControl(catalog?.configSchema, overridesApproved(entry, catalog))}
           </div>
           ${updateCatalog ? `<div class="callout" data-version-update-note><strong>Update available:</strong> unlock this config to edit against ${escapeHtml(updateCatalog.version)} before saving.</div>` : ''}
           <div data-config-fields>${renderSchemaFields(catalog?.configSchema, entry.config ?? {})}</div>
@@ -2036,7 +2040,7 @@ function inheritedOverrideSection(
     const pluginLabel = catalog ? pluginDisplayName(catalog) : entry.plugin;
     const enabledOverridden = localEntry?.enabled !== undefined;
     return `<details class="plugin-card">
-      <summary><span>${escapeHtml(name)}</span><span class="actions"><span class="chip">${escapeHtml(pluginLabel)} / ${localEntry ? 'overridden' : 'inherited'}</span>${enabledBadge(effective.enabled)}${lockedBadge(effective)}${envOverridesBadge(effective)}</span></summary>
+      <summary><span>${escapeHtml(name)}</span><span class="actions"><span class="chip">${escapeHtml(pluginLabel)} / ${localEntry ? 'overridden' : 'inherited'}</span>${enabledBadge(effective.enabled)}${lockedBadge(effective)}${envOverridesBadge(overridesApproved(localEntry, catalog))}</span></summary>
       <div class="plugin-card-body">
         <form data-api="/api/profile-plugins" data-redirect="${escapeHtml(redirect)}" data-config-form data-inherited-override-form data-current-catalog-id="${escapeHtml(catalog?.id ?? '')}">
           <input type="hidden" name="profileId" value="${escapeHtml(data.profile.id)}">
@@ -2051,6 +2055,7 @@ function inheritedOverrideSection(
           <input type="hidden" name="baseEnabled" value="${entry.enabled ? 'true' : 'false'}">
           <input type="hidden" name="overridePaths">
           <input type="hidden" name="allowEnvOverrides" value="false">
+          <input type="hidden" name="pveReview" value="${overrideReview(catalog)}">
           <div class="form-grid">
             ${input('displayName', 'Config Name', false, name).replace('name="displayName"', 'name="displayName" disabled')}
             ${input('pluginDisplay', 'Plugin', false, pluginLabel).replace('name="pluginDisplay"', 'name="pluginDisplay" disabled')}
@@ -2058,7 +2063,7 @@ function inheritedOverrideSection(
               <label class="schema-toggle"><input type="checkbox" data-enabled-override-toggle ${enabledOverridden ? 'checked' : ''}>Override enabled</label>
               <label data-enabled-override-content ${enabledOverridden ? '' : 'hidden'}>Enabled<select name="enabled">${effective.enabled ? '<option value="true" selected>Enabled</option><option value="false">Disabled</option>' : '<option value="true">Enabled</option><option value="false" selected>Disabled</option>'}</select></label>
             </div>
-            ${envOverrideControl(catalog?.configSchema, localEntry?.allowEnvOverrides === true)}
+            ${envOverrideControl(catalog?.configSchema, overridesApproved(localEntry, catalog))}
           </div>
           <div data-config-fields>${renderSchemaFields(catalog?.configSchema, effective.config ?? {}, { overrideMode: true, overrideConfig: localEntry?.config ?? {} })}</div>
           <button class="${localEntry ? '' : 'success'}">${localEntry ? 'Save Override' : 'Create Override'}</button><p class="status"></p>
@@ -2104,8 +2109,9 @@ function environmentOverridesSummary(
       const base = inherited[section]?.[name];
       const override = local[section]?.[name];
       const entry = base && override ? mergePluginEntry(base, override) : override ?? base;
-      if (!entry?.allowEnvOverrides) continue;
+      if (!entry || !override?.allowEnvOverrides) continue;
       const catalog = findCatalogPlugin(data, entry.plugin, entry.version, entry.package, entry.language);
+      if (!overridesApproved(override, catalog)) continue;
       const paths = envOverridePathsFromSchema(catalog?.configSchema);
       if (paths.length === 0) continue;
       rows.push(`<tr><td>${escapeHtml(labels[section])}</td><td>${escapeHtml(name)}</td><td>${escapeHtml(catalog ? pluginDisplayName(catalog) : entry.plugin)}</td><td>${paths.map((path) => `<code>${escapeHtml(path)}</code>`).join('<br>')}</td></tr>`);
@@ -2721,6 +2727,7 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
       kind: plugin.kind,
       kindLabel: pluginKindLabel(plugin.kind),
       schema: plugin.configSchema ?? null,
+      pveReview: overrideReview(plugin),
       envOverridePaths: envOverridePathsFromSchema(plugin.configSchema),
     };
     return acc;
@@ -3049,7 +3056,8 @@ function pluginEditorScript(plugins: DeploymentProfileData['plugins']): string {
     const envPaths = item.envOverridePaths || [];
     if (envToggle) {
       envToggle.disabled = envPaths.length === 0;
-      if (envToggle.disabled) envToggle.checked = false;
+      if (envToggle.disabled || form.elements.pveReview.value !== item.pveReview) envToggle.checked = false;
+      form.elements.pveReview.value = item.pveReview;
     }
     if (envStatus) {
       envStatus.hidden = envPaths.length > 0;
