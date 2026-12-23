@@ -1,13 +1,9 @@
 /**
- * BSB (Better-Service-Base) is an event-bus based microservice framework.
- * Copyright (C) 2016 - 2025 BetterCorp (PTY) Ltd
+ * Copyright (C) 2016-2026 BetterCorp (PTY) Ltd
  *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published
- * by the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial
  *
- * Alternatively, you may obtain a commercial license for this program.
+ * See LICENSE for details.
  */
 
 import {

@@ -1,6 +1,9 @@
 /**
- * Copyright (C) 2016 - 2025 BetterCorp (PTY) Ltd
+ * Copyright (C) 2016-2026 BetterCorp (PTY) Ltd
+ *
  * SPDX-License-Identifier: MIT
+ *
+ * See LICENSE-MIT for details.
  */
 
 import { BSBServiceClient } from "../../index.js";
