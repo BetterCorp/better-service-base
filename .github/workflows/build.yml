@@ -122,6 +122,9 @@ jobs:
       - name: Check workspace lockfiles
         run: npm run ws:check-lockfiles
 
+      - name: Verify registry sync gates offline
+        run: node --test .github/scripts/registry-sync.test.mjs
+
       - name: Build Node.js core
         run: npm run build --workspace docs --workspace nodejs --workspace tests/nodejs
 
