@@ -43,6 +43,7 @@ jobs:
             exit 1
           fi
           echo "version=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "BSB registry sync deferred for v${TAG}. Successful stable releases are eligible for manual sync on master with this tag and release run ID ${GITHUB_RUN_ID}." >> "$GITHUB_STEP_SUMMARY"
           if [[ "${TAG}" == *"-"* ]]; then
             PRE="${TAG#*-}"
             PRE="${PRE%%.*}"
@@ -113,49 +114,6 @@ jobs:
           merge-multiple: true
           path: packages
       - run: bash .github/scripts/publish-release-package.sh "$PACKAGE"
-
-  registry-core-plugins:
-    name: Register Node packages with BSB
-    needs: [prepare, node-artifacts, nodejs-plugin-publish]
-    runs-on: ubuntu-latest
-    env:
-      BSB_VERSION: ${{ needs.prepare.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: package-*
-          merge-multiple: true
-          path: packages
-      - id: restore
-        run: |
-          tool=.github/scripts/node-release.mjs
-          node "$tool" prepare
-          npm ci
-          for archive in packages/*.tgz; do
-            node "$tool" restore "$(basename "$archive" .tgz)"
-          done
-      - name: Publish core plugins to BSB registry
-        working-directory: nodejs
-        env:
-          BSB_REGISTRY_TOKEN: ${{ secrets.BSB_REGISTRY_TOKEN }}
-        run: npm run publish:client
-      - name: Register additional plugins
-        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
-        env:
-          BSB_REGISTRY_TOKEN: ${{ secrets.BSB_REGISTRY_TOKEN }}
-          PACKAGES: ${{ needs.node-artifacts.outputs.publish }}
-        run: |
-          for id in $(jq -r '.[] | select(. != "tests")' <<< "$PACKAGES"); do
-            workspace=$(node .github/scripts/node-release.mjs workspace "$id")
-            npm run publish:client --workspace "$workspace" || echo "::warning::Could not register $id"
-          done
 
   publish-node-images:
     name: Publish ${{ matrix.profile }} to ${{ matrix.registry }}
