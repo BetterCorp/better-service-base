@@ -61,7 +61,6 @@ export function bindPackageConfig(
   const configs: ts.CallExpression[] = [];
   let hasFactory = false;
   let hasMarker = false;
-  let usesMarker = false;
   const arrayFactories = new Set<string>();
   const objectFactories = new Set<string>();
   const wrappers = new Set<string>();
@@ -189,7 +188,8 @@ export function bindPackageConfig(
         cache.set(position, cached);
       }
       const { result } = cached;
-      if (result === 'fragment') {
+      // Reusing an object alias outside a checked mount would also bypass byte accounting.
+      if (result) {
         restricted.add(node.text);
         allowed.add(decl.name);
         allowed.add(node);
@@ -203,9 +203,7 @@ export function bindPackageConfig(
     if (position === 'field') {
       if (hasMarker && ts.isIdentifier(node.expression) && node.expression.text === 'pveOverridable'
         && node.arguments.length === 1) {
-        const marked = mount(node.arguments[0], depth + 1, 'marked');
-        if (marked) usesMarker = true;
-        return marked;
+        return mount(node.arguments[0], depth + 1, 'marked');
       }
       const item = arrayItem(node, arrayFactories);
       if (item) return mount(item, depth + 1, 'item');
@@ -237,11 +235,13 @@ export function bindPackageConfig(
   }
 
   // Reject other uses (including calls and static event roots) and name collisions.
-  if (result === 'fragment' && configBinding && ts.isVariableDeclaration(call.parent)) {
+  if (result === 'fragment' || hasMarker) {
     // The extractor normalizes BSB imports to a local URL and loses the original export names.
     const original = ts.createSourceFile('index.ts', originalSource, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
-    const required = new Set(['createConfigSchema']);
-    if (usesMarker) required.add('pveOverridable');
+    const required = new Set<string>();
+    if (result === 'fragment') required.add('createConfigSchema');
+    // A rewritten import can mark local fields too, even when every fragment is unmarked.
+    if (hasMarker) required.add('pveOverridable');
     for (const statement of original.statements) {
       if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)
         || statement.moduleSpecifier.text !== '@bsb/base' || statement.importClause?.isTypeOnly) continue;
@@ -251,7 +251,9 @@ export function bindPackageConfig(
         if (!item.isTypeOnly && !item.propertyName) required.delete(item.name.text);
       }
     }
-    if (required.size) throw new Error('Config fragments require exact named imports from @bsb/base');
+    if (required.size) throw new Error('Config package helpers require exact named imports from @bsb/base');
+  }
+  if (result === 'fragment' && configBinding && ts.isVariableDeclaration(call.parent)) {
     restricted.add(configBinding);
     allowed.add(call.parent.name);
   }

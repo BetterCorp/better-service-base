@@ -429,6 +429,30 @@ test('bound total expansion across repeated object and fragment mounts, includin
   assert.throws(() => generate(source), /expansion is too large/);
 });
 
+test('reject out-of-scope uses of a shared object mount even without a fragment pin', t => {
+  const f = fixture(t);
+  const { packages } = f.read();
+  const generate = input => extractSchemaSource(input, 'service-planets', 'external', f.root, '@bsb/base', '1.0.0', packages);
+  const input = fragmentSource.replace('IdentifierSchema as Id', 'Settings')
+    .replace(/const Fields = av\.object\([\s\S]*?\n\}\);/, [
+      'const Shared = av.object({ settings: Settings });',
+      'const Fields = av.object({ first: Shared, second: Shared });',
+    ].join('\n'));
+  assert.ok(!generate(input).includes('@example/settings'));
+  for (const expr of ['av.array(Shared)', 'pveOverridable(Shared)', 'av.array(Shared).minItems(1)']) {
+    assert.throws(() => generate(input.replace('second: Shared', 'second: ' + expr)), /Unsupported or ambiguous/);
+  }
+});
+
+test('reject a renamed marker even when it only wraps an unrelated local field', t => {
+  const f = fragments(t);
+  const { packages } = f.read();
+  const generate = input => extractSchemaSource(input, 'service-planets', 'external', f.root, '@bsb/base', '1.0.0', packages);
+  const input = fragmentSource.replace('pveOverridable(Id)', 'pveOverridable(av.string())');
+  assert.ok(generate(input).includes('pveOverridable(av.string())'));
+  assert.throws(() => generate(input.replace(', pveOverridable }', ', nullable as pveOverridable }')), /exact named/);
+});
+
 test('only explicit config positions accept imported fragments', t => {
   const f = fragments(t);
   const { packages } = f.read();
