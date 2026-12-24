@@ -374,7 +374,8 @@ test('built CLI preserves marked and unmarked UUIDv7 fields, array constraints a
   f.save(true);
   const base = dirname(createRequire(join(f.root, 'package.json')).resolve('@bsb/base/package.json'));
   const scripts = {
-    'service-planets': fragmentSource,
+    'service-planets': fragmentSource.replace('export class Plugin',
+      'export type ConfigInstance = InstanceType<typeof Config>;\nexport class Plugin'),
     'service-mixed': fragmentSource.replace('IdentifierSchema as Id', 'Settings, IdentifierSchema as Id')
       .replace('direct: Id', 'settings: Settings, direct: Id'),
   };
@@ -446,6 +447,8 @@ test('only explicit config positions accept imported fragments', t => {
     fragmentSource.replace('static Config', 'static EventSchemas = Fields; static Config'),
     fragmentSource.replace('export const Config', 'const EventSchemas = Fields;\nexport const Config'),
     fragmentSource.replace('export const Config', 'const Other = Id;\nexport const Config'),
+    fragmentSource.replace('export class Plugin', 'const Other = typeof Config;\nexport class Plugin'),
+    fragmentSource.replace('export class Plugin', 'class Other extends Config {}\nexport class Plugin'),
     fragmentSource.replace('direct: Id', 'direct: Id, ...local'),
     fragmentSource.replace(', pveOverridable }', ', nullable as pveOverridable }'),
     fragmentSource.replace("from '@bsb/base'", "from '@bsb/base/dev'"),

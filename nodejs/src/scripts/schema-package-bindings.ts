@@ -259,6 +259,8 @@ export function bindPackageConfig(
   if (reserved((eventBinding ?? 'EventSchemas').split('.')[0])) throw new Error('Package data cannot bind EventSchemas');
   function visit(node: ts.Node): void {
     if (edits.has(node) || allowed.has(node)) return;
+    // Erased type references cannot expose values. Class heritage and runtime typeof still can.
+    if (ts.isTypeQueryNode(node) || ts.isTypeReferenceNode(node)) return;
     if (ts.isIdentifier(node) && reserved(node.text)) {
       // A literal key does not read the alias. Shorthand and computed keys do.
       const parent = node.parent;
