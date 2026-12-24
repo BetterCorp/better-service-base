@@ -81,7 +81,9 @@ test('verify every expected byte against both metadata and the published package
   assert.throws(check, /duplicate/);
 });
 
-test('partial registration reports failures and exclusions without false success', () => {
+test('partial registration reports failures and exclusions without false success', t => {
+  const diagnostics = [];
+  t.mock.method(console, 'error', text => diagnostics.push(text));
   const plan = [{ plugin: 'service-one' }, { plugin: 'service-two' }, { plugin: 'service-three', ignored: true }];
   const reports = [];
   assert.throws(() => register(plan, entry => {
@@ -89,6 +91,7 @@ test('partial registration reports failures and exclusions without false success
     assert.equal(entry.plugin, 'service-one');
   }, (_, result) => reports.push(result)), /service-two/);
   assert.deepEqual(reports, ['Registered or unchanged', 'Failed', 'Excluded by package policy']);
+  assert.deepEqual(diagnostics, ['service-two failed during registration, verify remote state (no exit status)']);
 });
 
 test('sync is manual and isolated from immutable publication', () => {
@@ -161,7 +164,15 @@ import assert from 'node:assert/strict';
 assert.equal(process.env.BSB_REGISTRY_TOKEN, 'synthetic');
 assert.deepEqual(process.argv.slice(2, 4), ['publish', '--plugin']);
 appendFileSync(process.env.RUNNER_TEMP + '/calls', process.argv[4] + '\\n');
-if (process.argv[4] === process.env.FAIL_PLUGIN) process.exitCode = 1;
+if (process.argv[4] === process.env.FAIL_PLUGIN) {
+  console.log('\\x1b[36m→ Uploading image for service-base...\\x1b[0m');
+  console.log('private-response-marker');
+  console.error('private-diagnostic-marker');
+  process.exitCode = 1;
+} else if (process.argv[4] === process.env.REJECT_PLUGIN) {
+  console.log('Server message quoting → Uploading image for service-base...');
+  process.exitCode = 2;
+}
 `);
     }
     const archive = join(root, 'downloads', 'package-other-' + id, id + '.tgz');
@@ -196,9 +207,14 @@ if (process.argv[4] === process.env.FAIL_PLUGIN) process.exitCode = 1;
   const valid = run('prepare');
   assert.equal(valid.status, 0, valid.stderr);
   assert.ok(!existsSync(join(root, 'calls')));
-  const sync = run('sync', { BSB_REGISTRY_TOKEN: 'synthetic', FAIL_PLUGIN: 'service-base' });
+  const sync = run('sync', { BSB_REGISTRY_TOKEN: 'synthetic', FAIL_PLUGIN: 'service-base',
+    REJECT_PLUGIN: 'service-' + nonBase });
   assert.notEqual(sync.status, 0);
   assert.match(sync.stderr, /Registration failed for service-base/);
+  assert.match(sync.stderr, /service-base failed during image upload after schema acceptance \(exit 1\)/);
+  assert.ok(sync.stderr.includes('service-' + nonBase + ' failed during registration, verify remote state (exit 2)'));
+  assert.doesNotMatch(sync.stdout + sync.stderr + readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'),
+    /private-response-marker|private-diagnostic-marker/);
   const calls = readFileSync(join(root, 'calls'), 'utf8').trim().split('\n');
   assert.deepEqual(calls, ids.filter(id => id !== 'tests').map(id => 'service-' + id));
   assert.match(readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /service-hidden \| Excluded/);

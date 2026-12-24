@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { stripVTControlCharacters } from 'node:util';
 
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const exec = (bin, args, options = {}) => execFileSync(bin, args, { encoding: 'utf8', ...options }).trim();
@@ -126,7 +127,14 @@ export function register(plan, publish, report) {
     try {
       publish(entry);
       report(entry, 'Registered or unchanged');
-    } catch {
+    } catch (error) {
+      // The CLI announces image upload only after the registry accepts the schema.
+      // Never forward raw output, which can include server responses and credentials.
+      const uploadStarted = typeof error?.stdout === 'string'
+        && /^→ Uploading image for /m.test(stripVTControlCharacters(error.stdout));
+      const stage = uploadStarted ? 'image upload after schema acceptance' : 'registration, verify remote state';
+      const status = Number.isInteger(error?.status) ? 'exit ' + error.status : 'no exit status';
+      console.error(entry.plugin + ' failed during ' + stage + ' (' + status + ')');
       failures.push(entry.plugin);
       report(entry, 'Failed');
     }
