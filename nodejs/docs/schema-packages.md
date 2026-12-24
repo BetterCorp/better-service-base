@@ -145,3 +145,68 @@ Before releasing a companion, compare exported config, omitted defaults,
 explicit false and zero values, nested fields and override paths with the
 runtime schema. Verify source extraction with a JSON-only installation
 fixture and check that project builds regenerate after a pin update.
+
+## String fragments for config fields
+
+Publish a string validator separately from the format 1 object file. Older
+extractors check every entry in the object file, including unselected entries.
+Keep that file unchanged. Generate the fragment from the same unmarked
+AnyVali validator that the package exports at runtime.
+
+```ts
+export const IdentifierSchema = av.string().pattern('^[a-z]{6}$');
+const manifest = {
+  formatVersion: 1,
+  fragments: [{ name: 'IdentifierSchema', document: IdentifierSchema.export('portable') }],
+};
+```
+
+Ship the UTF-8 JSON as `bsb/config-fragments.json` and map
+`"./bsb/config-fragments.json"` to itself in the package's `exports`.
+Only portable string roots with a checked pattern are accepted. Omit
+metadata, references, defaults and transforms. Definitions and extensions
+must be absent or empty. The same file, package identity and cache checks
+apply to both manifests. Use distinct export names and one exact installed
+version when selecting both from one package. Each plugin can expand at
+most 1 MiB of package schema expressions, counting every mount of shared
+constants and object schemas.
+
+Upgrade the extractor first. Then add a pin to the consuming project's
+`package.json`, replacing the placeholder with the lowercase SHA-256 of
+the exact installed file bytes.
+
+```json
+{
+  "bsb": {
+    "schemaFragments": [
+      {
+        "package": "@example/identifiers",
+        "version": "1.2.3",
+        "sha256": "<64 lowercase hex characters>",
+        "fragments": ["IdentifierSchema"]
+      }
+    ]
+  }
+}
+```
+
+```ts
+import { createConfigSchema, pveOverridable } from '@bsb/base';
+import * as av from 'anyvali';
+import { IdentifierSchema as Id } from '@example/identifiers';
+
+export const Config = createConfigSchema({ name: 'Planets' }, av.object({
+  planetId: pveOverridable(Id),
+  moonId: av.optional(av.nullable(Id)),
+  neighbours: av.array(Id).maxItems(10).default([]),
+}));
+```
+
+Only `planetId` is eligible for a deployment override. Vault still requires
+explicit profile consent. Use the named import directly for array elements.
+Each of `minItems` and `maxItems` accepts one decimal integer literal from
+0 through 10,000, at most once. Plain arrays retain the runtime schema's
+unbounded length. A final `default([])` requires a minimum
+of zero. Arrays, their elements and objects cannot be marked. Fragments
+cannot be used in events, arbitrary calls or as whole config schemas.
+Verify runtime and extracted validation agree before publishing a provider.
