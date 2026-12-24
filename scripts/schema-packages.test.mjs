@@ -289,3 +289,192 @@ export class Plugin {
     assert.throws(() => generate(input), /service config property|named binding/);
   }
 });
+
+const fragmentPath = './bsb/config-fragments.json';
+const uuid = av.string().pattern('^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+
+function fragments(t) {
+  const f = fixture(t);
+  f.provider.exports[fragmentPath] = fragmentPath;
+  f.provider.exports['.'] = './index.js';
+  writeFileSync(join(f.installed, 'index.js'), 'throw new Error("provider executed")');
+  const document = uuid.export('portable');
+  const manifest = { formatVersion: 1, fragments: [{ name: 'IdentifierSchema', document }] };
+  const pin = { package: id, version: f.pin.version, fragments: ['IdentifierSchema'] };
+  function save(mixed = false) {
+    f.install();
+    const bytes = JSON.stringify(manifest);
+    writeFileSync(join(f.installed, fragmentPath), bytes);
+    pin.sha256 = sha256(bytes);
+    const bsb = { schemaFragments: [pin], schemaPackages: mixed ? [f.pin] : undefined };
+    writeFileSync(join(f.root, 'package.json'), JSON.stringify({ type: 'module', bsb }));
+  }
+  save();
+  return { ...f, document, fragments: manifest.fragments, fragmentPin: pin, save };
+}
+
+test('fragment pins are independent, verified before reuse and never relax v1 objects', t => {
+  const f = fragments(t);
+  const old = f.read().inputs;
+  assert.equal(old.length, 2);
+  assert.ok(old.at(-1).endsWith(f.fragmentPin.sha256));
+  writeFileSync(join(f.installed, fragmentPath), '{}');
+  assert.throws(f.read, /digest mismatch/);
+  f.document.root.pattern = '^z$';
+  f.save();
+  assert.notDeepEqual(f.read().inputs, old);
+  f.fragmentPin.version = '1.2.4';
+  f.save();
+  assert.throws(f.read, /identity/);
+  f.fragmentPin.version = '1.2.3';
+  f.manifest.schemas.push(f.fragments[0]);
+  f.install();
+  f.select();
+  assert.throws(f.read, /versioned AnyVali object/);
+});
+
+test('reject invalid fragments even when unselected and correctly pinned', t => {
+  const f = fragments(t);
+  for (const extra of [
+    { definitions: { nested: f.document.root } }, { extensions: { bsb: {} } }, { schemaVersion: '1' },
+    ...[{ kind: 'object' }, { kind: 'array' }, { pattern: '^[$' }, { pattern: '^(a+)+$' },
+      { ref: 'id' }, { default: '' }, { metadata: { 'bsb.pveOverridable': true } },
+    ].map(fields => ({ root: { ...f.document.root, ...fields } })),
+  ]) {
+    f.fragments[1] = { name: 'Unused', document: { ...f.document, ...extra } };
+    f.save();
+    assert.throws(f.read);
+  }
+  f.fragments[1] = { name: 'Settings', document: f.document };
+  f.fragmentPin.fragments.push('Settings');
+  f.save(true);
+  assert.throws(f.read, /Ambiguous/);
+});
+
+const fragmentSource = `
+import { createConfigSchema, pveOverridable } from '@bsb/base';
+import * as av from 'anyvali';
+import { IdentifierSchema as Id } from '@example/settings';
+const Fields = av.object({
+  planetId: pveOverridable(Id),
+  direct: Id,
+  extra: av.optional(av.nullable(Id)),
+  plain: av.optional(av.array(Id)),
+  ids: av.array(Id).minItems(0).maxItems(2).default([]),
+  required: av.array(Id).minItems(1),
+});
+export const Config = createConfigSchema({ name: 'Fictional planets' }, Fields);
+export class Plugin {
+  static Config = Config;
+}
+`;
+
+test('built CLI preserves marked and unmarked UUIDv7 fields, array constraints and v1 mounts', t => {
+  const f = fragments(t);
+  f.save(true);
+  const base = dirname(createRequire(join(f.root, 'package.json')).resolve('@bsb/base/package.json'));
+  const scripts = {
+    'service-planets': fragmentSource.replace('export class Plugin',
+      'export type ConfigInstance = InstanceType<typeof Config>;\nexport class Plugin'),
+    'service-mixed': fragmentSource.replace('IdentifierSchema as Id', 'Settings, IdentifierSchema as Id')
+      .replace('direct: Id', 'settings: Settings, direct: Id'),
+  };
+  for (const [service, source] of Object.entries(scripts)) {
+    const dir = join(f.root, 'src/plugins', service);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'index.ts'), source);
+  }
+  const result = spawnSync(process.execPath, ['--import', 'tsx', join(base, 'lib/scripts/extract-schemas-from-source.js')],
+    { cwd: f.root, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const load = service => JSON.parse(readFileSync(join(f.root, 'src/.bsb/schemas', service + '.json'), 'utf8')).configSchema;
+  assert.deepEqual(configOverridePaths(load('service-mixed')), ['planetId', 'settings.enabled']);
+  const doc = load('service-planets');
+  assert.deepEqual(configOverridePaths(doc), ['planetId']);
+  const schema = av.importSchema(doc);
+  const valid = '01234567-89ab-7abc-8def-0123456789ab';
+  const data = { planetId: valid, direct: valid, required: [valid] };
+  assert.deepEqual(schema.parse(data), { ...data, ids: [] });
+  assert.equal(schema.parse({ ...data, extra: null }).extra, null);
+  assert.deepEqual(doc.root.properties.plain, av.optional(av.array(uuid)).export('extended').root);
+  assert.deepEqual(schema.parse({ ...data, plain: [valid] }).plain, [valid]);
+  assert.deepEqual(schema.parse({ ...data, ids: [valid, valid] }).ids, [valid, valid]);
+  assert.throws(() => schema.parse({ ...data, ids: [valid, valid, valid] }));
+  assert.throws(() => schema.parse({ ...data, required: [] }));
+  for (const bad of [valid.replace('-7', '-4'), valid.replace('-8def', '-cdef'), valid.toUpperCase(), 'invalid']) {
+    assert.throws(() => uuid.parse(bad));
+    for (const key of ['planetId', 'direct', 'extra', 'ids']) {
+      assert.throws(() => schema.parse({ ...data, [key]: key === 'ids' ? [bad] : bad }));
+    }
+  }
+});
+
+test('bound total expansion across repeated object and fragment mounts, including shared constants', t => {
+  const f = fragments(t);
+  f.entry.document.root.properties.large = { kind: 'string', default: 'z'.repeat(540000) };
+  f.select();
+  f.save(true);
+  const { packages } = f.read();
+  const generate = input => extractSchemaSource(input, 'service-planets', 'external', f.root, '@bsb/base', '1.0.0', packages);
+  const mixed = fragmentSource.replace('IdentifierSchema as Id', 'Settings, IdentifierSchema as Id');
+  for (const pair of ['first: Settings, second: Settings', 'first: Shared, second: Shared']) {
+    const source = mixed.replace('const Fields', 'const Shared = av.object({ settings: Settings });\nconst Fields')
+      .replace('direct: Id', pair);
+    assert.throws(() => generate(source), /expansion is too large/);
+  }
+  const layers = Array.from({ length: 15 }, (_, i) =>
+    `const L${i + 1} = av.object({ a: L${i}, b: L${i} });`);
+  const source = fragmentSource.replace('const Fields', ['const L0 = Id;', ...layers, 'const Fields'].join('\n'))
+    .replace('direct: Id', 'direct: L15');
+  assert.throws(() => generate(source), /expansion is too large/);
+});
+
+test('reject out-of-scope uses of a shared object mount even without a fragment pin', t => {
+  const f = fixture(t);
+  const { packages } = f.read();
+  const generate = input => extractSchemaSource(input, 'service-planets', 'external', f.root, '@bsb/base', '1.0.0', packages);
+  const input = fragmentSource.replace('IdentifierSchema as Id', 'Settings')
+    .replace(/const Fields = av\.object\([\s\S]*?\n\}\);/, [
+      'const Shared = av.object({ settings: Settings });',
+      'const Fields = av.object({ first: Shared, second: Shared });',
+    ].join('\n'));
+  assert.ok(!generate(input).includes('@example/settings'));
+  for (const expr of ['av.array(Shared)', 'pveOverridable(Shared)', 'av.array(Shared).minItems(1)']) {
+    assert.throws(() => generate(input.replace('second: Shared', 'second: ' + expr)), /Unsupported or ambiguous/);
+  }
+});
+
+test('reject a renamed marker even when it only wraps an unrelated local field', t => {
+  const f = fragments(t);
+  const { packages } = f.read();
+  const generate = input => extractSchemaSource(input, 'service-planets', 'external', f.root, '@bsb/base', '1.0.0', packages);
+  const input = fragmentSource.replace('pveOverridable(Id)', 'pveOverridable(av.string())');
+  assert.ok(generate(input).includes('pveOverridable(av.string())'));
+  assert.throws(() => generate(input.replace(', pveOverridable }', ', nullable as pveOverridable }')), /exact named/);
+});
+
+test('only explicit config positions accept imported fragments', t => {
+  const f = fragments(t);
+  const { packages } = f.read();
+  const generate = input => extractSchemaSource(input, 'service-planets', 'external', f.root, '@bsb/base', '1.0.0', packages);
+  assert.ok(!generate(fragmentSource).includes('@example/settings'));
+  for (const expr of [
+    'av.array(pveOverridable(Id))', 'pveOverridable(av.array(Id))', 'av.array(av.array(Id))',
+    'pveOverridable(av.object({ id: Id }))', 'av.array(Id).minItems(1).default([])',
+    'av.array(Id).maxItems(n)', 'av.array(Id).minItems(3).maxItems(2)', 'av.array(Id).maxItems(10001)',
+    'av.array(Id).default([value])', 'av.array(Id).default(() => [])', 'av.array(Id).other()',
+    'av.array(Id).minItems(0).minItems(0)', 'av.array(Id, 2)', 'av.optional(Id, null)',
+    'av["array"](Id)', 'av?.array(Id)', 'other(Id)', 'Id()', 'pveOverridable(Id, true)',
+  ]) assert.throws(() => generate(fragmentSource.replace('direct: Id', 'direct: ' + expr)), undefined, expr);
+  for (const source of [
+    fragmentSource.replace('}, Fields);', '}, Id);'),
+    fragmentSource.replace('static Config', 'static EventSchemas = Fields; static Config'),
+    fragmentSource.replace('export const Config', 'const EventSchemas = Fields;\nexport const Config'),
+    fragmentSource.replace('export const Config', 'const Other = Id;\nexport const Config'),
+    fragmentSource.replace('export class Plugin', 'const Other = typeof Config;\nexport class Plugin'),
+    fragmentSource.replace('export class Plugin', 'class Other extends Config {}\nexport class Plugin'),
+    fragmentSource.replace('direct: Id', 'direct: Id, ...local'),
+    fragmentSource.replace(', pveOverridable }', ', nullable as pveOverridable }'),
+    fragmentSource.replace("from '@bsb/base'", "from '@bsb/base/dev'"),
+  ]) assert.throws(() => generate(source));
+});

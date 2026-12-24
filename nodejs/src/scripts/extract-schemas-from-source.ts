@@ -1066,7 +1066,7 @@ function extractSchemaSource(
   // Build final output: imports first, then body
   let moduleSource = pruneUnreferencedSchemaFunctions([...resolvedImports, ...bodyLines].join('\n'));
   if (projectType === 'external' && schemaPackages?.size) {
-    moduleSource = bindPackageConfig(moduleSource, schemaPackages, bsbBaseImportPath, configBinding, eventSchemasBinding);
+    moduleSource = bindPackageConfig(moduleSource, schemaPackages, bsbBaseImportPath, configBinding, eventSchemasBinding, sourceContent);
   }
   assertSafeSchemaModule(
     moduleSource,

@@ -148,6 +148,9 @@ jobs:
       - name: Test Node.js core
         run: npm run test --workspace nodejs
 
+      - name: Test pinned package config extraction
+        run: node --import tsx --test scripts/schema-packages.test.mjs
+
       - name: Test plugin security and runtime regressions
         env:
           BSB_RABBITMQ_URL: amqp://bsb-ci:bsb-ci-tests@127.0.0.1:5672
