@@ -119,7 +119,7 @@ impl Service for Example {
                     )
                     .await?;
                 let events = host.events.clone();
-                host.events.listen("data.received",Arc::new(move|obs,value|{let events=events.clone();Box::pin(async move{events.emit(&obs,"data.processed",json!({"itemId":value["itemId"],"result":{"processed":true,"timestamp":chrono::Utc::now().to_rfc3339()},"processingTime":0}),None).await?;Ok(Value::Null)})})).await?;
+                host.events.listen("data.received",Arc::new(move|obs,value|{let events=events.clone();Box::pin(async move{events.emit(&obs,"data.processed",json!({"itemId":value["itemId"],"result":{"processed":true,"timestamp":bsb::timestamp::now()},"processingTime":0}),None).await?;Ok(Value::Null)})})).await?;
                 host.events
                     .listen(
                         "config.updated",
@@ -286,6 +286,6 @@ async fn benchmark(host: &ServiceContext, iterations: u64, running: Arc<AtomicBo
         let elapsed = start.elapsed().as_secs_f64();
         results.push(json!({"operation":operation,"duration":elapsed*1000.0,"opsPerSecond":iterations as f64/elapsed.max(0.000001)}));
     }
-    host.events.emit(&host.observable,"benchmark.results",json!({"testName":"native-rpc","results":results,"timestamp":chrono::Utc::now().to_rfc3339()}),None).await?;
+    host.events.emit(&host.observable,"benchmark.results",json!({"testName":"native-rpc","results":results,"timestamp":bsb::timestamp::now()}),None).await?;
     Ok(())
 }

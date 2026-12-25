@@ -36,9 +36,25 @@ pub struct Response {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Cached {
-    fetched_at: chrono::DateTime<chrono::Utc>,
+    #[serde(
+        deserialize_with = "time::serde::rfc3339::deserialize",
+        serialize_with = "serialize_fetched_at"
+    )]
+    fetched_at: time::OffsetDateTime,
     response: Response,
 }
+fn serialize_fetched_at<S: serde::Serializer>(
+    value: &time::OffsetDateTime,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let ns = i64::try_from(value.unix_timestamp_nanos()).map_err(serde::ser::Error::custom)?;
+    serializer.serialize_str(&bsb::timestamp::from_unix_nanos(ns).replace("+00:00", "Z"))
+}
+
+fn fresh(age: time::Duration, limit: time::Duration) -> bool {
+    limit.is_positive() && !age.is_negative() && age <= limit
+}
+
 #[derive(Serialize, Deserialize)]
 struct Envelope {
     iv: String,
@@ -50,7 +66,7 @@ pub struct Vault {
     secret: String,
     cache_dir: PathBuf,
     timeout: Duration,
-    stale: chrono::Duration,
+    stale: time::Duration,
     audience: Option<String>,
 }
 impl Vault {
@@ -100,7 +116,7 @@ impl Vault {
             secret,
             cache_dir,
             timeout: Duration::from_millis(duration("timeoutMs", 5000, 1000, 60000)? as u64),
-            stale: chrono::Duration::hours(duration("staleAllowedHours", 24, 0, 8760)?),
+            stale: time::Duration::hours(duration("staleAllowedHours", 24, 0, 8760)?),
             audience,
         })
     }
@@ -214,7 +230,7 @@ impl Vault {
                 Ok(config)
             }
             Err(error) => {
-                if !http::retryable(&error) || self.stale <= chrono::Duration::zero() {
+                if !http::retryable(&error) || self.stale <= time::Duration::ZERO {
                     return Err(error);
                 }
                 let response = self
@@ -229,7 +245,7 @@ impl Vault {
     }
     async fn write_cache(&self, response: Response) -> Result<()> {
         let bytes = serde_json::to_vec(&Cached {
-            fetched_at: chrono::Utc::now(),
+            fetched_at: time::OffsetDateTime::now_utc(),
             response,
         })?;
         let mut nonce = [0u8; 12];
@@ -269,9 +285,9 @@ impl Vault {
             )
             .map_err(|_| anyhow::anyhow!("cache authentication failed"))?;
         let cached: Cached = serde_json::from_slice(&bytes)?;
-        let age = chrono::Utc::now() - cached.fetched_at;
+        let age = time::OffsetDateTime::now_utc() - cached.fetched_at;
         ensure!(
-            age >= chrono::Duration::zero() && age <= self.stale,
+            fresh(age, self.stale),
             "cache expired or clock moved backwards"
         );
         Ok(cached.response)
@@ -360,6 +376,31 @@ pub fn apply_overrides(document: &mut Value, profile: &str, raw: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cache_window_rejects_future_and_expired_entries() {
+        let limit = time::Duration::hours(24);
+        let tick = time::Duration::nanoseconds(1);
+        assert!(!fresh(-tick, limit));
+        assert!(fresh(time::Duration::ZERO, limit));
+        assert!(fresh(limit, limit));
+        assert!(!fresh(limit + tick, limit));
+        assert!(!fresh(time::Duration::ZERO, time::Duration::ZERO));
+    }
+
+    #[test]
+    fn cached_timestamps_preserve_existing_wire_format() -> Result<()> {
+        for fraction in ["", ".100", ".123400", ".123456700"] {
+            let stamp = format!("2024-02-29T12:00:00{fraction}Z");
+            let payload = json!({"fetchedAt": stamp, "response": {
+                "language":"rust","profile":"default","application":"demo","group":"test",
+                "version":1,"config":{}
+            }});
+            let cached: Cached = serde_json::from_value(payload.clone())?;
+            assert_eq!(serde_json::to_value(cached)?, payload);
+        }
+        Ok(())
+    }
+
     #[test]
     fn overrides_require_nested_fields() -> Result<()> {
         let mut config =

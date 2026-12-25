@@ -160,7 +160,7 @@ impl Network {
     pub async fn export(&mut self, entries: Vec<Value>) -> Result<()> {
         for entry in entries {
             if self.kind == "observable-graylog" {
-                let mut value = json!({"version":"1.1","host":self.options.hostname,"short_message":entry.get("message").cloned().unwrap_or(Value::Null),"timestamp":entry["timestamp"].as_str().and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok()).map(|v|v.timestamp_millis()as f64/1000.0).unwrap_or_default(),"level":syslog_level(entry["level"].as_str().unwrap_or("info")),"_facility":self.options.facility,"_plugin":entry["plugin"],"_trace_id":entry["traceId"],"_span_id":entry["spanId"],"_meta":entry["meta"].to_string()});
+                let mut value = json!({"version":"1.1","host":self.options.hostname,"short_message":entry.get("message").cloned().unwrap_or(Value::Null),"timestamp":entry["timestamp"].as_str().and_then(|v|time::OffsetDateTime::parse(v, &time::format_description::well_known::Rfc3339).ok()).map(|v|v.unix_timestamp_nanos().div_euclid(1_000_000) as f64 / 1000.0).unwrap_or_default(),"level":syslog_level(entry["level"].as_str().unwrap_or("info")),"_facility":self.options.facility,"_plugin":entry["plugin"],"_trace_id":entry["traceId"],"_span_id":entry["spanId"],"_meta":entry["meta"].to_string()});
                 for (key, field) in self.options.additional_fields.as_object().unwrap() {
                     let key = gelf_key(key);
                     if value.get(&key).is_none() {
@@ -223,17 +223,21 @@ fn syslog_text(priority: u64, entry: &Value, options: &Options) -> Result<String
         .as_str()
         .context("telemetry timestamp required")?;
     if options.rfc == "3164" {
-        let timestamp = chrono::DateTime::parse_from_rfc3339(timestamp)
-            .context("invalid telemetry timestamp")?;
+        let timestamp =
+            time::OffsetDateTime::parse(timestamp, &time::format_description::well_known::Rfc3339)
+                .context("invalid telemetry timestamp")?;
         Ok(format!(
             "<{priority}>{} {} {}: {}",
-            timestamp.format("%b %e %H:%M:%S"),
+            timestamp.format(time::macros::format_description!(
+                "[month repr:short] [day padding:space] [hour]:[minute]:[second]"
+            ))?,
             header(&options.hostname, 255),
             header(&options.app_name, 48),
             entry
         ))
     } else {
-        chrono::DateTime::parse_from_rfc3339(timestamp).context("invalid telemetry timestamp")?;
+        time::OffsetDateTime::parse(timestamp, &time::format_description::well_known::Rfc3339)
+            .context("invalid telemetry timestamp")?;
         Ok(format!(
             "<{priority}>1 {} {} {} - - - {}",
             timestamp,

@@ -382,13 +382,13 @@ dependencies = [
  "anyvali",
  "async-trait",
  "bytes",
- "chrono",
  "futures-util",
  "reqwest",
  "rustls",
  "serde",
  "serde_json",
  "tempfile",
+ "time",
  "tokio",
  "tokio-util",
  "uuid",
@@ -478,7 +478,6 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "better-service-base",
- "chrono",
  "tempfile",
  "tokio",
  "uuid",
@@ -494,7 +493,6 @@ dependencies = [
  "base64 0.22.1",
  "better-service-base",
  "bytes",
- "chrono",
  "flate2",
  "futures-util",
  "google-cloud-auth",
@@ -508,6 +506,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "time",
  "tokio",
  "tokio-rustls",
  "tokio-util",
@@ -580,10 +579,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
- "js-sys",
  "num-traits",
  "serde",
- "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 

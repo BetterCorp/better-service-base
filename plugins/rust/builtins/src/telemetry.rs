@@ -557,9 +557,8 @@ fn axiom_time(entry: &Value) -> Value {
         entry["timestampNs"]
             .as_str()
             .and_then(|value| value.parse::<i64>().ok())
-            .map(chrono::DateTime::from_timestamp_nanos)
-            .map(|value| json!(value.to_rfc3339()))
-            .unwrap_or_else(|| json!(chrono::Utc::now().to_rfc3339()))
+            .map(|ns| json!(bsb::timestamp::from_unix_nanos(ns)))
+            .unwrap_or_else(|| json!(bsb::timestamp::now()))
     })
 }
 fn otlp(signal: &str, options: &Options, entries: Vec<Value>) -> Value {
@@ -586,8 +585,14 @@ fn otlp(signal: &str, options: &Options, entries: Vec<Value>) -> Value {
             "logs" => {
                 let timestamp = entry["timestamp"]
                     .as_str()
-                    .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-                    .and_then(|v| v.timestamp_nanos_opt())
+                    .and_then(|s| {
+                        time::OffsetDateTime::parse(
+                            s,
+                            &time::format_description::well_known::Rfc3339,
+                        )
+                        .ok()
+                    })
+                    .and_then(|v| i64::try_from(v.unix_timestamp_nanos()).ok())
                     .unwrap_or_default();
                 let severity = entry["level"].as_str().unwrap_or("info");
                 json!({"timeUnixNano":timestamp.to_string(),"severityNumber":1+level(severity).unwrap_or(2)*4,"severityText":severity.to_uppercase(),"body":any_value(&entry["message"]),"attributes":attributes(&entry["meta"]),"traceId":entry["traceId"],"spanId":entry["spanId"]})
@@ -732,6 +737,17 @@ mod tests {
 
     #[test]
     fn axiom_metrics_use_the_recorded_timestamp() {
+        for (ns, fraction) in [
+            (0, ""),
+            (100_000_000, ".100"),
+            (123_400_000, ".123400"),
+            (123_456_700, ".123456700"),
+        ] {
+            assert_eq!(
+                axiom_time(&json!({"timestampNs":ns.to_string()})),
+                format!("1970-01-01T00:00:00{fraction}+00:00")
+            );
+        }
         assert_eq!(
             axiom_time(&json!({"timestampNs":"1767323045000000000"})),
             "2026-01-02T03:04:05+00:00"
