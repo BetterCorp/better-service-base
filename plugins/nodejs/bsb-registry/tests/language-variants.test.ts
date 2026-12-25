@@ -6,8 +6,8 @@ import test from 'node:test';
 import Fastify from 'fastify';
 import { normalizePluginLanguage, type Observable, type PluginLanguage } from '@bsb/base';
 import { FileDB } from '../src/plugins/service-bsb-registry/db/file.js';
-import type { RegistryEntry } from '../src/plugins/service-bsb-registry/types.js';
-import { implementationSummary } from '../src/plugins/service-bsb-registry/types.js';
+import type { PublishRequest, RegistryEntry } from '../src/plugins/service-bsb-registry/types.js';
+import { implementationSummary, PublishRequestSchema, RegistryEntrySchema } from '../src/plugins/service-bsb-registry/types.js';
 import { RegistryUIServer } from '../src/plugins/service-bsb-registry-ui/http-server.js';
 
 const noop = () => undefined;
@@ -128,4 +128,45 @@ test('language variants coexist with legacy files, filter independently and dele
     assert.equal(normalizePluginLanguage('dotnet'), 'csharp');
     assert.throws(() => normalizePluginLanguage('../nodejs'), /Unsupported/);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('registry accepts dual licences and enforces the same length across publish and entry schemas', async () => {
+  const server = new RegistryUIServer(0, '127.0.0.1', 10, '.', undefined, 1, []);
+  const app = Fastify();
+  const internals = server as any;
+  internals.app = app;
+  internals.createTrace = () => obs;
+  internals.authenticateRequest = async () => ({ userId: 'owner' });
+  const published: (string | undefined)[] = [];
+  internals.registryClient = {
+    registryPluginPublish: async (_obs: unknown, input: PublishRequest) => {
+      published.push(input.metadata.license);
+      return { success: true };
+    },
+  };
+  internals.registerRoutes();
+  const plugin = entry('nodejs');
+  const { org, name, version, language, displayName, description, category, tags } = plugin;
+  const publish = (license?: string) => ({
+    org, name, version, language,
+    metadata: { displayName, description, category, tags, license },
+    eventSchema: { pluginName: name, version, events: {} },
+    documentation: ['# Demo'],
+  });
+  const request = (license?: string) => app.inject({ method: 'POST', url: '/plugins', payload: publish(license) });
+  try {
+    const valid = [undefined, 'MIT', 'x'.repeat(50), 'AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial', 'x'.repeat(256)];
+    for (const license of valid) {
+      const response = await request(license);
+      assert.equal(response.statusCode, 200, response.body);
+      assert.ok(PublishRequestSchema.safeParse(publish(license)).success);
+      assert.ok(RegistryEntrySchema.safeParse({ ...plugin, license }).success);
+    }
+    const tooLong = 'x'.repeat(257);
+    assert.equal((await request(tooLong)).statusCode, 400);
+    assert.equal((await request('MIT\nOR ISC')).statusCode, 400);
+    assert.equal(PublishRequestSchema.safeParse(publish(tooLong)).success, false);
+    assert.equal(RegistryEntrySchema.safeParse({ ...plugin, license: tooLong }).success, false);
+    assert.deepEqual(published, valid);
+  } finally { await app.close(); }
 });

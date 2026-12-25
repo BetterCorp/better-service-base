@@ -386,8 +386,15 @@ func applyOverrides(document map[string]any, profile, raw string) error {
 			var validate func(map[string]any, string) error
 			validate = func(values map[string]any, prefix string) error {
 				for key, value := range values {
+					if key == "" || strings.Contains(key, ".") {
+						return fmt.Errorf("expected nested configuration keys")
+					}
 					path := prefix + key
 					if paths[path] {
+						switch value.(type) {
+						case map[string]any, []any:
+							return fmt.Errorf("expected a scalar override")
+						}
 						continue
 					}
 					child, ok := value.(map[string]any)

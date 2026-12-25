@@ -14,6 +14,7 @@ FROM ${GO_RUNTIME_IMAGE}
 RUN apk add --no-cache ca-certificates && adduser -D -u 1000 bsb
 WORKDIR /home/bsb
 COPY --from=builder /bsb /usr/local/bin/bsb
+COPY LICENSE /home/bsb/LICENSE
 RUN chown -R bsb:bsb /home/bsb
 
 USER bsb

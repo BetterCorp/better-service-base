@@ -31,7 +31,7 @@
     "url": "https://github.com/BetterCorp/better-service-base",
     "directory": "plugins/nodejs/config-vault"
   },
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "author": {
     "name": "BetterCorp (PTY) Ltd",
     "email": "ninja@bettercorp.dev",
@@ -41,14 +41,13 @@
     "@simplewebauthn/server": "^14.1.0",
     "anyvali": "^1.2.0",
     "h3": "^1.15.4",
-    "pg": "^8.23.0",
-    "@bsb/base": "^9.7.0"
+    "pg": "^8.23.1",
+    "@bsb/base": "^9.9.0"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.6",
     "@types/pg": "^8.23.1",
-    "rimraf": "^6.1.4",
     "typescript": "^7.0.2"
   },
   "bsb": {

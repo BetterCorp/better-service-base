@@ -1,29 +1,11 @@
-# BSB (Better-Service-Base) is an event-bus based microservice framework.  
-# Copyright (C) 2024 BetterCorp (PTY) Ltd  
-
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU Affero General Public License as published
-# by the Free Software Foundation, either version 3 of the License, or
-# (at your option) any later version.
-
-# Alternatively, you may obtain a commercial license for this program. 
-# The commercial license allows you to use the Program in a closed-source manner, 
-# including the right to create derivative works that are not subject to the terms 
-# of the AGPL. 
-
-# To obtain a commercial license, please contact the copyright holders at 
-# https://www.bettercorp.dev. The terms and conditions of the commercial license 
-# will be provided upon request.
-
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-# GNU Affero General Public License for more details.
-
-# You should have received a copy of the GNU Affero General Public License
-# along with this program. If not, see <https://www.gnu.org/licenses/>.
+# Copyright (C) 2024-2026 BetterCorp (PTY) Ltd
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial
+#
+# See LICENSE for details.
 
 ARG NODE_BASE_IMAGE=betterweb/node:26
+ARG BSB_DEPENDENCIES=dependencies
 
 # Stage 1: Build TypeScript
 FROM ${NODE_BASE_IMAGE} AS builder
@@ -83,8 +65,21 @@ RUN npm pkg set "dependencies.@bsb/base=${BSB_VERSION}"
 RUN if [ -n "$BSB_BUNDLED_PLUGINS" ]; then npm install --omit=dev --save-exact $BSB_BUNDLED_PLUGINS; fi
 RUN rm -f package-lock.json
 
+# Release builds select this stage directly. BuildKit skips the source build.
+FROM ${NODE_BASE_IMAGE} AS packed
+ARG BSB_VERSION
+ARG BSB_PROFILE
+ENV NPM_CONFIG_AUDIT=false NPM_CONFIG_FUND=false
+WORKDIR /build
+COPY package.json package-lock.json ./
+COPY .github/scripts/node-release.mjs ./
+COPY packages/ ./packages/
+RUN node node-release.mjs image "$BSB_PROFILE" && mkdir -p /home/bsb && mv runtime/* /home/bsb/
+
+FROM ${BSB_DEPENDENCIES} AS installed
+
 # Stage 3: Final image
-FROM ${NODE_BASE_IMAGE}
+FROM ${NODE_BASE_IMAGE} AS node
 
 RUN mkdir -p /mnt /mnt/plugins /mnt/temp /home/bsb/.bsb
 
@@ -109,10 +104,21 @@ COPY nodejs/entrypoint.js /home/bsb/entrypoint.js
 COPY nodejs/plugin-watcher.js /home/bsb/plugin-watcher.js
 COPY nodejs/LICENSE /home/bsb/LICENSE
 
-COPY --from=dependencies /home/bsb/package.json /home/bsb/package.json
-COPY --from=dependencies /home/bsb/node_modules /home/bsb/node_modules
+COPY --from=installed /home/bsb/package.json /home/bsb/package.json
+COPY --from=installed /home/bsb/node_modules /home/bsb/node_modules
 
 RUN sh /home/bsb/sync-permissions.sh
 
 ENTRYPOINT [ "/home/bsb/entrypoint.sh" ]
 CMD -
+
+FROM node AS node-vault
+EXPOSE 8080
+
+FROM node AS node-registry
+COPY --chown=node:node nodejs/registry.yaml /home/bsb/sec-config.yaml
+EXPOSE 3210
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=5 CMD node -e "fetch('http://127.0.0.1:' + (process.env.BSB_REGISTRY_HEALTH_PORT || '3210') + '/health', {signal: AbortSignal.timeout(4000)}).then(async r => process.exit(r.ok && (await r.json()).status === 'ok' ? 0 : 1)).catch(() => process.exit(1))"
+
+# Retain the default target for local source builds.
+FROM node AS standalone

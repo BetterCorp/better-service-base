@@ -1,0 +1,193 @@
+name: Node release rehearsal
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/node-artifacts.yml
+      - .github/actions/pack-node/**
+      - .github/actions/build-node-image/**
+      - .github/scripts/*release*
+      - nodejs/Dockerfile
+      - nodejs/registry.yaml
+      - plugins/nodejs/bsb-registry/**
+      - package-lock.json
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+    secrets:
+      BC_CODE_USER:
+        required: true
+      BC_CODE_PACKAGE_TOKEN:
+        required: true
+    outputs:
+      publish:
+        value: ${{ jobs.plan.outputs.publish }}
+
+permissions:
+  contents: read
+
+env:
+  BSB_VERSION: ${{ inputs.version || '9.99.0-rehearsal.1' }}
+  NPM_CONFIG_FUND: "false"
+  NPM_CONFIG_AUDIT: "false"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      extras: ${{ steps.plan.outputs.extras }}
+      other: ${{ steps.plan.outputs.other }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: plan
+        run: node .github/scripts/node-release.mjs matrix >> "$GITHUB_OUTPUT"
+
+  base:
+    name: Pack base
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pack-node
+        with:
+          package: base
+          group: core
+
+  vault:
+    name: Pack config-vault
+    needs: base
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pack-node
+        with:
+          package: config-vault
+          group: core
+
+  extras:
+    name: Pack ${{ matrix.package }}
+    needs: [base, plan]
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.extras) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pack-node
+        with:
+          package: ${{ matrix.package }}
+          group: extra
+
+  other:
+    name: Pack ${{ matrix.package }}
+    needs: [base, plan]
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.other) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pack-node
+        with:
+          package: ${{ matrix.package }}
+          group: other
+
+  google:
+    name: Pack config-vault-google
+    needs: vault
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pack-node
+        with:
+          package: config-vault-google
+          group: other
+
+  verify:
+    name: Verify all packed workspaces
+    needs: [google, extras, other]
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: packages
+      - run: |
+          tool=.github/scripts/node-release.mjs
+          node "$tool" verify
+          node "$tool" prepare
+          npm ci
+          for archive in packages/*.tgz; do
+            node "$tool" restore "$(basename "$archive" .tgz)"
+            npm publish "./$archive" --dry-run --tag rehearsal --access public --ignore-scripts
+          done
+          npm run ws:test:plugins
+      - name: Reject stale versions and corrupted artifacts
+        run: |
+          if BSB_VERSION=0.0.0-invalid node .github/scripts/node-release.mjs check base; then exit 1; fi
+          printf 'corrupted' >> packages/config-vault.tgz
+          if node .github/scripts/node-release.mjs check config-vault; then exit 1; fi
+
+  node-image:
+    needs: vault
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-node-image
+        with:
+          profile: node
+          username: ${{ inputs.version && secrets.BC_CODE_USER || '' }}
+          token: ${{ inputs.version && secrets.BC_CODE_PACKAGE_TOKEN || '' }}
+
+  vault-image:
+    needs: [vault, extras]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-node-image
+        with:
+          profile: node-vault
+          username: ${{ inputs.version && secrets.BC_CODE_USER || '' }}
+          token: ${{ inputs.version && secrets.BC_CODE_PACKAGE_TOKEN || '' }}
+
+  registry-image:
+    needs: [vault, extras, other]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-node-image
+        with:
+          profile: node-registry
+          username: ${{ inputs.version && secrets.BC_CODE_USER || '' }}
+          token: ${{ inputs.version && secrets.BC_CODE_PACKAGE_TOKEN || '' }}

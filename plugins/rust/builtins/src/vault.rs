@@ -311,8 +311,16 @@ pub fn apply_overrides(document: &mut Value, profile: &str, raw: &str) -> Result
     safe(&patch, 0, &mut 0)?;
     fn allowed(value: &Value, prefix: &str, paths: &BTreeSet<String>) -> Result<()> {
         for (key, value) in value.as_object().context("override must be an object")? {
+            ensure!(
+                !key.is_empty() && !key.contains('.'),
+                "expected nested configuration keys"
+            );
             let path = format!("{prefix}{key}");
             if paths.contains(&path) {
+                ensure!(
+                    !value.is_object() && !value.is_array(),
+                    "expected a scalar override"
+                );
                 continue;
             }
             ensure!(
@@ -352,6 +360,38 @@ pub fn apply_overrides(document: &mut Value, profile: &str, raw: &str) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn overrides_require_nested_fields() -> Result<()> {
+        let mut config =
+            json!({"default":{"services":{"worker":{"envOverridePaths":["db.host"]}}}});
+        apply_overrides(
+            &mut config,
+            "default",
+            r#"{"services":{"worker":{"db":{"host":"local"}}}}"#,
+        )?;
+        assert_eq!(
+            config["default"]["services"]["worker"]["config"]["db"]["host"],
+            "local"
+        );
+        assert!(
+            apply_overrides(
+                &mut config,
+                "default",
+                r#"{"services":{"worker":{"db":{"host":[]}}}}"#
+            )
+            .is_err()
+        );
+        assert!(
+            apply_overrides(
+                &mut config,
+                "default",
+                r#"{"services":{"worker":{"db.host":"local"}}}"#,
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
     #[tokio::test]
     async fn atomic_write_replaces_existing_file() -> Result<()> {
         let dir = tempfile::tempdir()?;

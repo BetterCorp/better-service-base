@@ -41,12 +41,20 @@ The container cannot ask for another profile. Vault derives the target from the 
 
 ## Runtime Overrides
 
-A plugin must declare every field that may be overridden in its type-checked `createConfigSchema` metadata:
+Mark individual scalar config fields in the schema.
 
 ```typescript
+import { createConfigSchema, pveOverridable } from '@bsb/base';
+import * as av from 'anyvali';
+
 export const Config = createConfigSchema(
-  schema,
-  { envOverridePaths: ['database.instance', 'database.name'] },
+  { name: 'Example', description: 'Example database service' },
+  av.object({
+    database: av.object({
+      instance: pveOverridable(av.string()),
+      name: pveOverridable(av.string()),
+    }),
+  }),
 );
 ```
 
@@ -58,7 +66,7 @@ PVE infrastructure can then inject one Secret Manager-backed JSON value:
 BSB_CONFIG_OVERRIDES='{"services":{"core":{"database":{"instance":"project:region:instance","name":"preview-core-123"}}}}'
 ```
 
-The top-level sections are `services`, `events`, and `observable`; their keys are the configured plugin aliases. Objects merge recursively, while arrays and scalar values replace the published value. Unknown plugins, sections, and undeclared paths fail startup. Overrides are applied in memory after loading Vault config, are validated by the normal plugin schemas, and are never sent to Vault or written to the last-known-good cache.
+The top-level sections are `services`, `events`, and `observable`; their keys are the configured plugin aliases. Nested objects select exact scalar fields. Dotted keys are rejected. Unknown plugins, sections, and undeclared paths fail startup. Overrides are applied in memory after loading Vault config, are validated by the normal plugin schemas, and are never sent to Vault or written to the last-known-good cache.
 
 ## Failures
 

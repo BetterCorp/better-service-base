@@ -10,7 +10,7 @@ import {
   optional,
   normalizePluginLanguage,
   PLUGIN_LANGUAGES,
-  assertSafeSchemaDocument,
+  assertNoConfigOverrides, configOverridePaths,
   parseRegistryPluginId,
   type PluginLanguage,
 } from '@bsb/base';
@@ -558,7 +558,8 @@ export class Plugin extends BSBService<InstanceType<typeof Config>, typeof Event
       throw new Error(`Invalid publish request: ${label} must be an AnyVali document`);
     }
     try {
-      assertSafeSchemaDocument(value);
+      if (label === 'configSchema') configOverridePaths(value);
+      else assertNoConfigOverrides(value);
       av.importSchema(value as av.AnyValiDocument);
     } catch (error) {
       throw new Error(`Invalid publish request: ${label}: ${(error as Error).message}`);

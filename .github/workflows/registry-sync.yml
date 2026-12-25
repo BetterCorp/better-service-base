@@ -1,0 +1,66 @@
+name: Registry sync
+run-name: Registry sync for ${{ inputs.tag }} from run ${{ inputs.release_run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Signed stable release tag, including v
+        type: string
+        required: true
+      release_run_id:
+        description: Successful Release push run ID for this tag
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: bsb-registry-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      RELEASE_RUN_ID: ${{ inputs.release_run_id }}
+    steps:
+      - name: Require a dispatch from master
+        run: |
+          test "$GITHUB_REF" = refs/heads/master
+          [[ "$RELEASE_RUN_ID" =~ ^[1-9][0-9]{0,18}$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Verify the signed tag and successful release run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNER_KEY: ${{ vars.BSB_RELEASE_SSH_PUBLIC_KEY }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID" > "$RUNNER_TEMP/run.json"
+          node .github/scripts/registry-sync.mjs identify
+      - name: Download only the selected run's package artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.release_run_id }}
+          pattern: package-*
+          path: downloads
+      - name: Check complete archive set and npm integrity before restore
+        run: node .github/scripts/registry-sync.mjs prepare
+      - name: Register each eligible plugin using the verified release CLI
+        env:
+          BSB_REGISTRY_TOKEN: ${{ secrets.BSB_REGISTRY_TOKEN }}
+        run: node .github/scripts/registry-sync.mjs sync
+      - name: Report result
+        if: always()
+        run: |
+          echo "Registry sync result — ${{ job.status }}. See the table above for any partial writes. Packages and images were not republished." >> "$GITHUB_STEP_SUMMARY"

@@ -24,7 +24,7 @@
     "analytics",
     "opentelemetry"
   ],
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "author": {
     "name": "BetterCorp (PTY) Ltd",
     "email": "ninja@bettercorp.dev",
@@ -35,7 +35,6 @@
     "@opentelemetry/api": "^1.9.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.222.0",
     "@opentelemetry/resources": "^2.8.0",
-    "@opentelemetry/sdk-node": "^0.222.0",
     "@opentelemetry/sdk-trace-base": "^2.8.0",
     "@opentelemetry/sdk-trace-node": "^2.8.0",
     "@opentelemetry/semantic-conventions": "^1.45.0",
@@ -44,7 +43,6 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "rimraf": "^6.1.4",
     "typescript": "^7.0.2"
   },
   "homepage": "https://io.bsbcode.dev/packages/nodejs/@bsb/observable-axiom",

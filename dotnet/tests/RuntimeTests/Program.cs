@@ -210,7 +210,12 @@ catch (JsonException) { }
 Console.WriteLine("PASS: profile merging and native implementation validation");
 try { configFixture.Load(JsonNode.Parse("""{"language":"python","services":{"worker":{}}}""")!.AsObject(), "default"); throw new Exception("Wrong host profile accepted"); }
 catch (JsonException) { }
-var overrideFixture = JsonNode.Parse("""{"default":{"services":{"worker":{"config":{"optional":null},"envOverridePaths":["allowed"]}}}}""")!.AsObject();
+var overrideFixture = JsonNode.Parse("""{"default":{"services":{"worker":{"config":{"optional":null},"envOverridePaths":["allowed","db.host"]}}}}""")!.AsObject();
+TestConfig.Overrides(overrideFixture, """{"services":{"worker":{"db":{"host":"local"}}}}""");
+try { TestConfig.Overrides(overrideFixture, """{"services":{"worker":{"allowed":{"child":true}}}}"""); throw new Exception("Object override accepted"); }
+catch (JsonException) { }
+try { TestConfig.Overrides(overrideFixture, """{"services":{"worker":{"db.host":"local"}}}"""); throw new Exception("Dotted override accepted"); }
+catch (JsonException) { }
 try { TestConfig.Overrides(overrideFixture,"""{"services":{"worker":{"optional":{}}}}"""); throw new Exception("Non-allowlisted empty object accepted"); }
 catch (JsonException) { }
 
@@ -400,6 +405,7 @@ try
     portableContract.Events["orders.get"].InputSchema!["root"]!["properties"]!["additionalProperties"] = JsonNode.Parse("""{"kind":"optional","schema":{"kind":"string"}}""");
     portableContract.Events["orders.get"].InputSchema!["root"]!["properties"]!["note"] = JsonNode.Parse("""{"kind":"optional","schema":{"kind":"nullable","schema":{"kind":"string"}}}""");
     var generated = ClientGenerator.Generate(portableContract, "orders");
+    Check(generated.ReplaceLineEndings("\n").Split('\n')[1] == "// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial", "Missing generated client licence");
     Check(generated.Contains("OptionalValue<string?> Note"), "Python wrapper spelling lost optional/nullable client types");
     Check(generated.Contains("OptionalValue<string> AdditionalProperties") && generated.Contains("JsonElement>? AdditionalProperties_"), "Extension data collided with a contract property");
     await File.WriteAllTextAsync(Path.Combine(clientDirectory, "Orders.cs"), generated);

@@ -1,8 +1,10 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
+license = "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial"
+license-files = ["LICENSE"]
 name = "service-base"
 version = "9.1.11"
 description = "Better Service Base native Python plugin host and typed client tooling"

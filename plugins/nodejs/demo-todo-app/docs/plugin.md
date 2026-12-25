@@ -678,4 +678,4 @@ Use this as a reference for:
 
 ## License
 
-(AGPL-3.0-only OR Commercial)
+MIT for the demo source. BSB runtime and generated client code retain their own licences.
