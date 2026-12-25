@@ -1,5 +1,6 @@
 use crate::telemetry::{Options, level, post, valid_url};
 use anyhow::{Context, Result, ensure};
+use rustls_pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use serde_json::{Value, json};
 use std::{net::IpAddr, pin::Pin, sync::Arc, time::Duration};
 use tokio::{
@@ -14,6 +15,16 @@ pub(super) struct Network {
     writer: Option<Pin<Box<dyn AsyncWrite + Send>>>,
     udp: Option<UdpSocket>,
 }
+fn certificates(data: &[u8]) -> Result<Vec<CertificateDer<'static>>> {
+    let chain = CertificateDer::pem_slice_iter(data).collect::<Result<Vec<_>, _>>()?;
+    ensure!(!chain.is_empty(), "certificate required");
+    Ok(chain)
+}
+
+fn private_key(data: &[u8]) -> Result<PrivateKeyDer<'static>> {
+    PrivateKeyDer::from_pem_slice(data).context("private key required")
+}
+
 impl Network {
     pub async fn new(kind: &str, options: Options) -> Result<Self> {
         ensure!(
@@ -58,10 +69,7 @@ impl Network {
             }
             if !options.ca_certificate_path.is_empty() {
                 let data = tokio::fs::read(&options.ca_certificate_path).await?;
-                let certificates =
-                    rustls_pemfile::certs(&mut &data[..]).collect::<std::io::Result<Vec<_>>>()?;
-                ensure!(!certificates.is_empty(), "invalid CA certificate");
-                for cert in certificates {
+                for cert in certificates(&data)? {
                     roots.add(cert)?;
                 }
             }
@@ -75,11 +83,9 @@ impl Network {
                 builder.with_no_client_auth()
             } else {
                 let data = tokio::fs::read(&options.client_certificate_path).await?;
-                let certs =
-                    rustls_pemfile::certs(&mut &data[..]).collect::<std::io::Result<Vec<_>>>()?;
+                let certs = certificates(&data)?;
                 let key = tokio::fs::read(&options.client_key_path).await?;
-                let key =
-                    rustls_pemfile::private_key(&mut &key[..])?.context("private key required")?;
+                let key = private_key(&key)?;
                 builder.with_client_auth_cert(certs, key)?
             };
             Some(Arc::new(config))
@@ -289,6 +295,26 @@ pub(super) fn gelf_chunks(data: &[u8], compress: bool) -> Result<Vec<Vec<u8>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pem_chain_and_key_selection() -> Result<()> {
+        let cert = "-----BEGIN CERTIFICATE-----\r\nAQID\r\n-----END CERTIFICATE-----\r\n";
+        let other = cert.replace("AQID", "BAUG");
+        for label in ["RSA PRIVATE KEY", "EC PRIVATE KEY", "PRIVATE KEY"] {
+            let key = format!("-----BEGIN {label}-----\nAQID\n-----END {label}-----\n");
+            let bundle = format!("comment\n{cert}{key}{other}{}", key.replace("AQID", "BAUG"));
+            let chain = certificates(bundle.as_bytes())?;
+            assert_eq!(chain.len(), 2);
+            assert_eq!(chain[0].as_ref(), &[1, 2, 3]);
+            assert_eq!(chain[1].as_ref(), &[4, 5, 6]);
+            assert_eq!(private_key(bundle.as_bytes())?.secret_der(), &[1, 2, 3]);
+        }
+        assert!(certificates(b"").is_err());
+        assert!(certificates(b"-----BEGIN CERTIFICATE-----\nAQID\n").is_err());
+        assert!(certificates(cert.replace("AQID", "!!!!").as_bytes()).is_err());
+        assert!(private_key(cert.as_bytes()).is_err());
+        Ok(())
+    }
 
     #[test]
     fn default_gelf_http_endpoint_formats_ip_authorities() {
