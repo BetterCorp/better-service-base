@@ -154,6 +154,10 @@ fn shared_contracts_generate_compiling_rust_clients() -> Result<()> {
         let name = path.file_stem().unwrap().to_str().unwrap();
         let module = generator::snake(name);
         let generated = generator::generate(&bsb::serde_json::to_string(&value)?, name)?;
+        assert_eq!(
+            generated.lines().nth(1),
+            Some("// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial")
+        );
         fs::write(source.join(format!("{module}.rs")), generated)?;
         modules.push_str(&format!("pub mod {module};\n"));
     }

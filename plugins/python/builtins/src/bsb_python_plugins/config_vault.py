@@ -76,8 +76,12 @@ def apply_overrides(document: dict, profile: str, raw: str | None) -> None:
                 raise ValueError(f"Environment overrides are not permitted: {name}")
             def validate(value, prefix=""):
                 for key, child in value.items():
+                    if not key or "." in key:
+                        raise ValueError("Expected nested configuration keys")
                     path = f"{prefix}.{key}" if prefix else key
                     if path in paths:
+                        if isinstance(child, (dict, list)):
+                            raise ValueError("Expected a scalar override")
                         continue
                     if isinstance(child, dict) and child:
                         validate(child, path)

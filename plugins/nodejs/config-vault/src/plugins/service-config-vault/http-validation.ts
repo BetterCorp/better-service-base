@@ -101,7 +101,7 @@ export const requestSchemas: Readonly<Record<string, av.SchemaAny>> = {
     strict({ ...pluginCopy, targetProfileId: uuid }),
     strict({ ...pluginCopy, target: av.string().maxLength(75).pattern(`^(deployment|shared):${uuidPattern.slice(1)}`) }),
   ]),
-  '/api/profile-plugins': strict({ profileId: uuid, ...pluginConfig, allowEnvOverrides: checkbox, baseEnabled: checkbox, baseConfig: optionalJsonObjectInput, overridePaths: av.optional(stringArrayJson) }),
+  '/api/profile-plugins': strict({ profileId: uuid, ...pluginConfig, allowEnvOverrides: checkbox, pveReview: av.optional(text(64)), baseEnabled: checkbox, baseConfig: optionalJsonObjectInput, overridePaths: av.optional(stringArrayJson) }),
   '/api/runtime-keys/rotate': strict({ keyId: av.string().maxLength(64).pattern('^vk_[A-Za-z0-9_-]+$'), name: optionalText(100) }),
   '/api/runtime-keys': strict({ name: requiredText(100), profileId: uuid, containerName: optionalText(255) }),
   '/api/users/deactivate': strict({ userId: uuid }),

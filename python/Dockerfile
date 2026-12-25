@@ -15,7 +15,7 @@ RUN useradd --create-home --uid 1000 bsb \
 
 WORKDIR /opt/bsb-src
 
-COPY python/pyproject.toml python/README.md ./python/
+COPY python/pyproject.toml python/README.md python/LICENSE ./python/
 COPY python/src/ ./python/src/
 COPY plugins/python/builtins/ ./plugins/python/builtins/
 

@@ -7,6 +7,7 @@ const { createHash } = require('node:crypto');
 
 module.exports = async ({ pluginRoot }) => {
   const av = await import('anyvali');
+  const { overrideReview } = await import(pathToFileURL(path.join(pluginRoot, 'lib/plugins/service-config-vault/vault.js')).href);
   const rabbitIdentity = av.object({
     platformKey: av.nullable(av.string()).default(null),
     uniqueId: av.nullable(av.string()).default('worker'),
@@ -264,11 +265,10 @@ module.exports = async ({ pluginRoot }) => {
           kind: 'service',
           source: 'manual',
           configSchema: {
-            extensions: { bsb: { envOverridePaths: ['host'] } },
             root: {
               kind: 'object',
               properties: {
-                host: { kind: 'string', metadata: { description: 'HTTP host' } },
+                host: { kind: 'string', metadata: { description: 'HTTP host', 'bsb.pveOverridable': true } },
                 network: { kind: 'object', properties: { retry: { kind: 'object', properties: { attempts: { kind: 'int', default: 3 } } } } },
                 ...rabbitIdentity.export('extended').root.properties,
                 port: { kind: 'int32', default: 3200, metadata: { description: 'HTTP port' } },
@@ -368,6 +368,8 @@ module.exports = async ({ pluginRoot }) => {
             },
           } },
         };
+        const pinned = { ...pluginCatalog[0], id: 'api-pinned', version: '0.9.0' };
+        pluginCatalog.push(pinned);
         pluginCatalog.push(oauthPlugin, { ...oauthPlugin, id: 'plugin-oauth-latest', version: '1.1.0' });
         return {
           application: { id: 'app-1', name: 'App', description: 'Main app' },
@@ -390,14 +392,18 @@ module.exports = async ({ pluginRoot }) => {
           applicationProfiles: [{ id: 'app-profile-1', applicationId: 'app-1', name: 'default', activeVersionId: null }],
           plugins: pluginCatalog,
           draft: { observable: {}, events: {}, services: {
-            api: { plugin: 'service-api', enabled: true, autoPinned: true, allowEnvOverrides: true, config: { credentials: { api: 'must-stay-secret' } } },
+            api: { plugin: 'service-api', enabled: true, autoPinned: true, allowEnvOverrides: true, pveConsent: overrideReview(pluginCatalog[0]), config: { credentials: { api: 'must-stay-secret' } } },
+            pinned: { plugin: 'service-api', version: pinned.version, override: true, allowEnvOverrides: true, pveConsent: overrideReview(pinned) },
             worker: { plugin: 'service-api', enabled: false },
             oauth: { plugin: 'service-oauth', version: '1.0.0', enabled: true, config: {
               appsOAuth: { databaseUrl: 'postgresql://must-stay-secret', encryption: { key: 'must-stay-secret' } },
               filingRetentionPolicies: [{ id: 'existing', minimumDays: 30, requiredRoles: ['summary'] }],
             } },
           } },
-          inheritedDraft: { observable: {}, events: {}, services: { shared: { plugin: 'service-api', enabled: true, config: { host: 'shared' } } } },
+          inheritedDraft: { observable: {}, events: {}, services: {
+            shared: { plugin: 'service-api', enabled: true, config: { host: 'shared' } },
+            pinned: { plugin: 'service-api', version: '1.0.0', enabled: true },
+          } },
           configState: { state: 'draft-only', draftUpdatedAt: '2026-01-03T00:00:00.000Z', publishedAt: null },
           inheritedConfigState: { state: 'published', draftUpdatedAt: '2026-01-02T00:00:00.000Z', publishedAt: '2026-01-02T00:00:00.000Z' },
           runtimeKeys: [{ id: 'vk_old', name: 'api-default', profileId: 'profile-1', groupId: 'group-1', applicationId: 'app-1', containerName: null, revokedAt: null }],
@@ -449,6 +455,7 @@ module.exports = async ({ pluginRoot }) => {
         return { keyId: 'vk_new', secret: 'vs_new' };
       },
       async upsertProfilePlugin(userId, input) {
+        if (input.name === 'stale') throw new Error('Review the current plugin override fields before enabling overrides');
         if (input.config?.databaseUrl === 'invalid') {
           const { ValidationError } = await import('anyvali');
           throw new ValidationError([{
@@ -628,10 +635,15 @@ module.exports = async ({ pluginRoot }) => {
     assert.match(deploymentHtml, /state-badge disabled">Disabled/);
     assert.match(deploymentHtml, /state-badge disabled">Locked/);
     assert.match(deploymentHtml, /state-badge pending">ENV Overrides/);
+    assert.match(deploymentHtml, /name="pveReview" value="[a-f0-9]{64}"/);
     assert.match(deploymentHtml, /Draft only/);
     assert.match(deploymentHtml, /Inherited Config/);
     assert.match(deploymentHtml, /Create Override/);
-    assert.match(deploymentHtml, /data-inherited-override-form/);
+    const pinnedForm = deploymentHtml.match(/<form [^>]*data-inherited-override-form data-current-catalog-id="api-pinned">[\s\S]*?<\/form>/)?.[0];
+    assert.ok(pinnedForm);
+    assert.match(pinnedForm, /name="version" value="0.9.0"/);
+    assert.match(pinnedForm, /data-env-override-toggle checked/);
+    assert.match(pinnedForm, /name="pveReview" value="[a-f0-9]{64}"/);
     assert.match(deploymentHtml, /data-enabled-override-toggle/);
     assert.match(deploymentHtml, /data-override-path="host"/);
     assert.match(deploymentHtml, /name="overridePaths"/);
@@ -896,6 +908,17 @@ module.exports = async ({ pluginRoot }) => {
     assert.equal((await wrongMethod.json()).code, 'METHOD_NOT_ALLOWED');
 
     const errorLogsBeforeValidation = logs.filter((entry) => entry.level === 'error').length;
+    for (const [route, body, status, message] of [
+      ['drafts', { config: { services: { api: { plugin: 'service-api', allowEnvOverrides: true } } } }, 400, /deployment plugin editor/],
+      ['profile-plugins', { section: 'services', name: 'stale', plugin: 'service-api', config: {} }, 409, /Review the current plugin/],
+    ]) {
+      const response = await fetch(`http://127.0.0.1:${port}/api/${route}`, {
+        method: 'POST', headers: { 'content-type': 'application/json', cookie: 'vault_session=session; vault_csrf=csrf-token', 'x-csrf-token': 'csrf-token' },
+        body: JSON.stringify({ profileId: 'profile-1', ...body }),
+      });
+      assert.equal(response.status, status);
+      assert.match((await response.json()).message, message);
+    }
     const invalidConfig = await fetch(`http://127.0.0.1:${port}/api/profile-plugins`, {
       method: 'POST',
       headers: {

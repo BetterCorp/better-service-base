@@ -25,6 +25,7 @@ import { Observable, PLUGIN_LANGUAGES, normalizePluginLanguage, type PluginLangu
 import type { Plugin } from './index.js';
 import type { BsbRegistryClient } from '../../.bsb/clients/service-bsb-registry.js';
 import {
+  MAX_LICENSE_LENGTH,
   majorMinorVersion,
   packageLookupId,
   registryIdentifier,
@@ -266,7 +267,7 @@ const PublishBodyObjectSchema = objectSchema({
     category: categoryEnum().describe('Plugin category'),
     tags: av.array(safeString(50)).maxItems(30).describe('Searchable plugin tags'),
     author: av.optional(AuthorSchema).describe('Plugin author, accepting npm-style string or object formats'),
-    license: av.optional(safeString(50)).describe('License identifier'),
+    license: av.optional(safeString(MAX_LICENSE_LENGTH)).describe('License expression'),
     homepage: av.optional(av.string().maxLength(500).format('url')).describe('Plugin homepage or documentation URL'),
     repository: av.optional(safeString(500)).describe('Source repository URL or identifier'),
   }).describe('Plugin metadata supplied by the publisher'),

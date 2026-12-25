@@ -3,7 +3,7 @@ module github.com/bettercorp/service-base
 go 1.26.12
 
 require (
-	github.com/BetterCorp/AnyVali/sdk/go v0.0.0-20261204073709-9685ed272899
+	github.com/BetterCorp/AnyVali/sdk/go v0.0.0-20261225090555-5414f0959347
 	github.com/google/uuid v1.6.0
 	github.com/rabbitmq/amqp091-go v1.17.0
 	golang.org/x/oauth2 v0.36.0

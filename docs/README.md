@@ -156,4 +156,4 @@ Production delivery example (mounted plugin repo):
 
 ## License
 
-This documentation is part of the BSB project and is licensed under the same terms (AGPL-3.0 or Commercial).
+The original website and examples use the [MIT licence](public/LICENSE.txt). BetterCorp reserves its logos and brand artwork. BSB runtime and generated client code retain their [separate licence](../LICENSE).

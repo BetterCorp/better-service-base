@@ -169,7 +169,7 @@ describe('config-vault plugin', () => {
     await assert.rejects(() => createPlugin().init(obs()), /at least one service/i);
   });
 
-  it('applies only declared environment overrides and replaces arrays atomically', async () => {
+  it('applies marked scalar overrides without changing adjacent arrays', async () => {
     globalThis.fetch = async () => new Response(JSON.stringify({
       application: 'App',
       group: 'api',
@@ -181,7 +181,7 @@ describe('config-vault plugin', () => {
             api: {
               plugin: 'service-api',
               enabled: true,
-              envOverridePaths: ['database.instance', 'replicas', 'password'],
+              envOverridePaths: ['database.instance', 'password'],
               config: {
                 database: { instance: 'shared', name: 'base', options: { ssl: true } },
                 replicas: ['shared'],
@@ -197,7 +197,6 @@ describe('config-vault plugin', () => {
       services: {
         api: {
           database: { instance: 'preview-instance' },
-          replicas: ['preview'],
           password: 'runtime-secret',
         },
       },
@@ -207,7 +206,7 @@ describe('config-vault plugin', () => {
 
     assert.deepStrictEqual(await plugin.getPluginConfig(testObs, 'service', 'api'), {
       database: { instance: 'preview-instance', name: 'base', options: { ssl: true } },
-      replicas: ['preview'],
+      replicas: ['shared'],
       password: 'runtime-secret',
     });
   });
@@ -238,5 +237,15 @@ describe('config-vault plugin', () => {
       }).init(obs()),
       /services\.api\.database\.name is not declared as overrideable/i,
     );
+    for (const instance of [{ child: true }, [], {}]) {
+      await assert.rejects(() => createPlugin('https://vault.example.com', {
+        services: { api: { database: { instance } } },
+      }).init(obs()), /scalar field value/);
+    }
+    for (const patch of [{ 'database.instance': 'x' }, { unknown: {} }]) {
+      await assert.rejects(() => createPlugin('https://vault.example.com', {
+        services: { api: patch },
+      }).init(obs()), /nested configuration keys|not declared as overrideable/);
+    }
   });
 });

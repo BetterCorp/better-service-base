@@ -3,7 +3,7 @@ const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
 module.exports = async ({ pluginRoot }) => {
-  const { VaultService } = await import(pathToFileURL(path.join(pluginRoot, 'lib/plugins/service-config-vault/vault.js')).href);
+  const { VaultService, overrideReview } = await import(pathToFileURL(path.join(pluginRoot, 'lib/plugins/service-config-vault/vault.js')).href);
   const { decryptJson } = await import(pathToFileURL(path.join(pluginRoot, 'lib/plugins/service-config-vault/crypto.js')).href);
 
   const key = Buffer.alloc(32);
@@ -20,7 +20,7 @@ module.exports = async ({ pluginRoot }) => {
       root: {
         kind: 'object',
         properties: {
-          host: { kind: 'string', default: '0.0.0.0' },
+          host: { kind: 'string', default: '0.0.0.0', metadata: { 'bsb.pveOverridable': true } },
           port: { kind: 'int32', min: 1, default: 3200 },
           enabled: { kind: 'bool', default: true },
           mode: { kind: 'enum', values: ['dev', 'prod'], default: 'dev' },
@@ -148,6 +148,11 @@ module.exports = async ({ pluginRoot }) => {
     packageName: '@bsb/service-api', version: '1.0.0', enabled: true, config: { port: '3210' },
   }), /port/i);
 
+  await assert.rejects(() => vault.upsertProfilePlugin('user-1', {
+    profileId: 'profile-1', section: 'services', name: 'api', plugin: 'service-api',
+    packageName: '@bsb/service-api', version: '1.0.0', enabled: true, config: {},
+    allowEnvOverrides: true, pveReview: 'stale',
+  }), /Review the current plugin/);
   await vault.upsertProfilePlugin('user-1', {
     profileId: 'profile-1',
     section: 'services',
@@ -156,10 +161,12 @@ module.exports = async ({ pluginRoot }) => {
     packageName: '@bsb/service-api',
     version: '1.0.0',
     enabled: true,
+    allowEnvOverrides: true, pveReview: overrideReview(plugins[0]),
     config: { port: 3210, enabled: false, mode: 'prod', password: 'vault-secret', credentials: { api: 'record-secret' }, ignored: 'strip-me' },
   });
 
   const saved = decryptDraft('profile-1');
+  assert.equal(saved.default.services.api.pveConsent, overrideReview(plugins[0]));
   assert.deepEqual(saved.default.services.api.config, {
     host: '0.0.0.0',
     port: 3210,
@@ -168,6 +175,7 @@ module.exports = async ({ pluginRoot }) => {
     password: 'vault-secret',
     credentials: { api: 'record-secret' },
   });
+  assert.equal(saved.default.services.api.allowEnvOverrides, true);
   const synced = decryptDraft('profile-2');
   assert.deepEqual(synced.prod.services.api, {
     language: 'nodejs',
@@ -183,6 +191,7 @@ module.exports = async ({ pluginRoot }) => {
     profileId: 'profile-1', section: 'services', name: 'api', plugin: 'service-api', packageName: '@bsb/service-api',
     version: '1.0.0', enabled: true, config: { port: 3210, enabled: false, mode: 'prod' },
   });
+  assert.equal(decryptDraft('profile-1').default.services.api.pveConsent, undefined);
   assert.equal(decryptDraft('profile-1').default.services.api.config.password, 'vault-secret');
   assert.deepEqual(decryptDraft('profile-1').default.services.api.config.credentials, { api: 'record-secret' });
 

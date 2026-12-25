@@ -4,7 +4,7 @@ version = "9.1.11"
 edition = "2024"
 rust-version = "1.95"
 description = "Built-in Rust implementations for Better Service Base"
-license = "MIT"
+license-file = "LICENSE"
 repository = "https://github.com/BetterCorp/better-service-base"
 
 [lib]

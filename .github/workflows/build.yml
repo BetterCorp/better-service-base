@@ -116,8 +116,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check licence metadata and notices
+        run: npm run ws:check-licenses
+
       - name: Check workspace lockfiles
         run: npm run ws:check-lockfiles
+
+      - name: Verify registry sync gates offline
+        run: node --test .github/scripts/registry-sync.test.mjs
 
       - name: Build Node.js core
         run: npm run build --workspace docs --workspace nodejs --workspace tests/nodejs
@@ -144,6 +150,9 @@ jobs:
 
       - name: Test Node.js core
         run: npm run test --workspace nodejs
+
+      - name: Test pinned package config extraction
+        run: node --import tsx --test scripts/schema-packages.test.mjs
 
       - name: Test plugin security and runtime regressions
         env:

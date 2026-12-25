@@ -1,31 +1,13 @@
 /**
- * BSB (Better-Service-Base) is an event-bus based microservice framework.
- * Copyright (C) 2016 - 2025 BetterCorp (PTY) Ltd
+ * Copyright (C) 2016-2026 BetterCorp (PTY) Ltd
  *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published
- * by the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial
  *
- * Alternatively, you may obtain a commercial license for this program.
- * The commercial license allows you to use the Program in a closed-source manner,
- * including the right to create derivative works that are not subject to the terms
- * of the AGPL.
- *
- * To obtain a commercial license, please contact the copyright holders at
- * https://www.bettercorp.dev. The terms and conditions of the commercial license
- * will be provided upon request.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ * See LICENSE for details.
  */
 
 import * as av from 'anyvali';
+import { assertNoConfigOverrides } from './config-overrides.js';
 
 export type BSBType = av.BaseSchema<any, any>;
 export type InferBSBType<T extends BSBType> = av.Infer<T>;
@@ -200,7 +182,9 @@ export function nullable<T extends BSBType>(type: T) {
 }
 
 export function bsbToJsonSchema(type: BSBType): AnyValiDocument {
-  return type.export('extended');
+  const document = type.export('extended');
+  assertNoConfigOverrides(document);
+  return document;
 }
 
 export function exportPortableSchema(type: BSBType): AnyValiDocument {

@@ -2,7 +2,7 @@
   "name": "@bsb/tests",
   "version": "0.0.1",
   "description": "Shared test suites for BSB Node.js core and plugins",
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "author": {
     "name": "BetterCorp (PTY) Ltd",
     "email": "ninja@bettercorp.dev",

@@ -91,4 +91,4 @@ Detailed documentation (used by the BSB Registry): `https://github.com/BetterCor
 
 ## License
 
-Dual-licensed under AGPL-3.0-only OR Commercial License.
+`AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial`

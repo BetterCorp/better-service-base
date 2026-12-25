@@ -1,8 +1,10 @@
 package builtins
 
 import (
+	"reflect"
 	"testing"
 
+	av "github.com/BetterCorp/AnyVali/sdk/go"
 	"github.com/bettercorp/service-base/go/bsb"
 )
 
@@ -42,7 +44,31 @@ func TestSecretConfigFieldsAreSensitiveWriteOnly(t *testing.T) {
 	}
 }
 
+func TestRabbitCredentialsInheritUnknownKeyRejection(t *testing.T) {
+	schema := rabbitConfigSchema(t)
+	for _, input := range []map[string]any{
+		{},
+		{"credentials": map[string]any{"username": "example"}},
+	} {
+		if _, err := schema.Parse(input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := schema.SafeParse(map[string]any{"credentials": map[string]any{"unexpected": true}})
+	if result.Success || len(result.Issues) != 1 || result.Issues[0].Code != av.IssueUnknownKey ||
+		!reflect.DeepEqual(result.Issues[0].Path, []any{"credentials", "unexpected"}) {
+		t.Fatal("expected unknown_key at credentials.unexpected")
+	}
+}
+
 func TestRabbitUniqueIDAcceptsNull(t *testing.T) {
+	if _, err := rabbitConfigSchema(t).Parse(map[string]any{"uniqueId": nil}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func rabbitConfigSchema(t *testing.T) bsb.BSBSchema {
+	t.Helper()
 	registry := bsb.NewPluginRegistry()
 	Register(registry)
 	contracts, err := registry.ExportContracts()
@@ -55,11 +81,9 @@ func TestRabbitUniqueIDAcceptsNull(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = schema.Parse(map[string]any{"uniqueId": nil}); err != nil {
-				t.Fatal(err)
-			}
-			return
+			return schema
 		}
 	}
 	t.Fatal("events-rabbitmq contract not registered")
+	return nil
 }

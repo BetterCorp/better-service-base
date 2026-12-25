@@ -30,7 +30,7 @@
     "url": "git+https://github.com/BetterCorp/better-service-base.git",
     "directory": "plugins/nodejs/config-vault-google"
   },
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "author": {
     "name": "BetterCorp (PTY) Ltd",
     "email": "ninja@bettercorp.dev",
@@ -45,7 +45,6 @@
   "devDependencies": {
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.6",
-    "rimraf": "^6.1.4",
     "typescript": "^7.0.2"
   },
   "bsb": {

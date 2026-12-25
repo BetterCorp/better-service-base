@@ -1,0 +1,33 @@
+# BSB registry image defaults. Mount a replacement for site-specific settings.
+default:
+  config:
+    config-default:
+      plugin: config-default
+      enabled: true
+  observable:
+    observable-default:
+      plugin: observable-default
+      enabled: true
+  events:
+    events-default:
+      plugin: events-default
+      enabled: true
+  services:
+    service-bsb-registry:
+      plugin: service-bsb-registry
+      package: "@bsb/registry"
+      enabled: true
+      config:
+        database:
+          type: file
+          path: /mnt/temp/bsb-registry
+        auth:
+          requireAuth: true
+    service-bsb-registry-ui:
+      plugin: service-bsb-registry-ui
+      package: "@bsb/registry"
+      enabled: true
+      config:
+        host: 0.0.0.0
+        port: 3210
+        uploadDir: /mnt/temp/bsb-registry/registry-images

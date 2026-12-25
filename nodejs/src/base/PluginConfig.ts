@@ -1,31 +1,13 @@
 /**
- * BSB (Better-Service-Base) is an event-bus based microservice framework.  
- * Copyright (C) 2016 - 2025 BetterCorp (PTY) Ltd  
+ * Copyright (C) 2016-2026 BetterCorp (PTY) Ltd
  *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published
- * by the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial
  *
- * Alternatively, you may obtain a commercial license for this program. 
- * The commercial license allows you to use the Program in a closed-source manner, 
- * including the right to create derivative works that are not subject to the terms 
- * of the AGPL. 
- *
- * To obtain a commercial license, please contact the copyright holders at 
- * https://www.bettercorp.dev. The terms and conditions of the commercial license 
- * will be provided upon request.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ * See LICENSE for details.
  */
 
 import type { BaseSchema, Infer } from 'anyvali';
+import { assertLocalConfigSchema } from '../interfaces/config-overrides.js';
 
 /**
  * The definition of the config with AnyVali validation
@@ -75,22 +57,6 @@ export type BSBConfigMigration<T extends BSBPluginConfigType> = (
  * Package-level fields such as version, author, and license are sourced from
  * package.json during build and publish steps.
  */
-export type ConfigEnvOverridePath<T> = T extends readonly unknown[]
-  ? never
-  : T extends object
-    ? string extends keyof T
-      ? never
-      : {
-          [K in Extract<keyof T, string>]: NonNullable<T[K]> extends readonly unknown[]
-            ? K
-            : NonNullable<T[K]> extends object
-              ? string extends keyof NonNullable<T[K]>
-                ? K
-                : `${K}.${ConfigEnvOverridePath<NonNullable<T[K]>>}`
-              : K
-        }[Extract<keyof T, string>]
-    : never;
-
 export interface BSBPluginMetadata<TConfig = unknown> {
     // Required fields
     /** Canonical BSB plugin identifier (e.g., "service-demo-todo"). Defaults to the plugin directory id during build. */
@@ -113,8 +79,8 @@ export interface BSBPluginMetadata<TConfig = unknown> {
     documentation?: string[];
     /** Relative path to plugin image file (PNG recommended) */
     image?: string;
-    /** Config paths that a deployment profile may explicitly allow runtime environment overrides for. */
-    envOverridePaths?: readonly ConfigEnvOverridePath<TConfig>[];
+    /** Removed. Mark individual scalar fields with pveOverridable instead. */
+    envOverridePaths?: never;
 }
 
 export type BSBConfigDefintionReference<
@@ -202,7 +168,7 @@ export class BSBPluginConfigRef
  *     // .default() makes the key optional in config files while keeping the
  *     // inferred type non-optional. Only wrap in av.optional() when there is
  *     // no default and the field may genuinely be absent.
- *     host: av.string().default('localhost'),
+ *     host: pveOverridable(av.string().default('localhost')),
  *     port: av.int32().default(5432),
  *   }),
  * });
@@ -212,7 +178,6 @@ export class BSBPluginConfigRef
  *     name: 'service-demo-todo',
  *     description: 'Demo Todo Service',
  *     tags: ['demo', 'todo', 'example'],
- *     envOverridePaths: ['database.host'],
  *   },
  *   TodoConfigSchema
  * );
@@ -238,6 +203,8 @@ export function createConfigSchema<const TSchema extends BSBPluginConfigType>(
   metadata: BSBPluginMetadata<any>,
   schema?: TSchema
 ): BSBPluginConfigClass<TSchema> {
+  if ('envOverridePaths' in metadata) throw new Error('Use pveOverridable on config fields instead of envOverridePaths');
+  if (schema) assertLocalConfigSchema(schema);
   const ConfigClass = class extends BSBPluginConfig<TSchema> {
     validationSchema = schema as TSchema;
     static readonly metadata = metadata;
