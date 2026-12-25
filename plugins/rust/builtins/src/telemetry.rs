@@ -561,6 +561,48 @@ fn axiom_time(entry: &Value) -> Value {
             .unwrap_or_else(|| json!(bsb::timestamp::now()))
     })
 }
+/// Keep the source wall clock for syslog and the full instant for numeric exporters.
+pub(super) struct TelemetryTime {
+    wall: time::OffsetDateTime,
+    leap: bool,
+}
+
+impl TelemetryTime {
+    pub(super) fn parse(text: &str) -> Option<Self> {
+        // The time parser permits any separator. RFC 5424 forwards the original bytes.
+        if !matches!(text.as_bytes().get(10), Some(b'T' | b't' | b' ')) {
+            return None;
+        }
+        // Parsing :60 directly clamps the fraction to the previous nanosecond.
+        // Parse :59 instead and carry the extra second separately, as chrono did.
+        let leap = text.get(17..19) == Some("60");
+        let mut adjusted;
+        let input = if leap {
+            adjusted = text.to_owned();
+            adjusted.replace_range(17..19, "59");
+            &adjusted
+        } else {
+            text
+        };
+        let wall =
+            time::OffsetDateTime::parse(input, &time::format_description::well_known::Rfc3339)
+                .ok()?;
+        Some(Self { wall, leap })
+    }
+
+    pub(super) fn nanos(&self) -> i128 {
+        self.wall.unix_timestamp_nanos() + i128::from(self.leap) * 1_000_000_000
+    }
+
+    pub(super) fn rfc3164(&self) -> Result<String> {
+        let prefix = self.wall.format(time::macros::format_description!(
+            "[month repr:short] [day padding:space] [hour]:[minute]"
+        ))?;
+        let second = if self.leap { 60 } else { self.wall.second() };
+        Ok(format!("{prefix}:{second:02}"))
+    }
+}
+
 fn otlp(signal: &str, options: &Options, entries: Vec<Value>) -> Value {
     let mut resource = json!(options.resource_attributes);
     resource["service.name"] = json!(options.service_name);
@@ -585,14 +627,8 @@ fn otlp(signal: &str, options: &Options, entries: Vec<Value>) -> Value {
             "logs" => {
                 let timestamp = entry["timestamp"]
                     .as_str()
-                    .and_then(|s| {
-                        time::OffsetDateTime::parse(
-                            s,
-                            &time::format_description::well_known::Rfc3339,
-                        )
-                        .ok()
-                    })
-                    .and_then(|v| i64::try_from(v.unix_timestamp_nanos()).ok())
+                    .and_then(TelemetryTime::parse)
+                    .and_then(|v| i64::try_from(v.nanos()).ok())
                     .unwrap_or_default();
                 let severity = entry["level"].as_str().unwrap_or("info");
                 json!({"timeUnixNano":timestamp.to_string(),"severityNumber":1+level(severity).unwrap_or(2)*4,"severityText":severity.to_uppercase(),"body":any_value(&entry["message"]),"attributes":attributes(&entry["meta"]),"traceId":entry["traceId"],"spanId":entry["spanId"]})
@@ -733,6 +769,21 @@ mod tests {
             options.client_key_path,
             cwd.path().join("tls/client.key").to_string_lossy()
         );
+    }
+
+    #[test]
+    fn otlp_preserves_leap_second_fractions() {
+        for timestamp in ["2016-12-31T23:59:60.500Z", "2017-01-01T01:59:60.500+02:00"] {
+            let payload = otlp(
+                "logs",
+                &Options::default(),
+                vec![json!({"timestamp":timestamp})],
+            );
+            assert_eq!(
+                payload["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]["timeUnixNano"],
+                "1483228800500000000"
+            );
+        }
     }
 
     #[test]
