@@ -166,10 +166,10 @@ export class Plugin extends BSBEvents<InstanceType<typeof Config>> {
         throw new Error(`AMQP receive error (fatal): ${err.message}`);
       }
     });
-    this.publishConnection.on("close", async (): Promise<any> => {
+    this.publishConnection.on("disconnect", () => {
       obs.log.warn("AMQP publish connection closed");
     });
-    this.receiveConnection.on("close", async (): Promise<any> => {
+    this.receiveConnection.on("disconnect", () => {
       obs.log.warn("AMQP receive connection closed");
     });
 
