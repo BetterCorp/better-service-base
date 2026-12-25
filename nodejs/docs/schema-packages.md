@@ -199,11 +199,24 @@ export const Config = createConfigSchema({ name: 'Planets' }, av.object({
   planetId: pveOverridable(Id),
   moonId: av.optional(av.nullable(Id)),
   neighbours: av.array(Id).maxItems(10).default([]),
+  origin: av.optional(av.object({ id: Id }).unknownKeys('reject')),
+  moons: av.array(av.object({ id: Id }, { unknownKeys: 'reject' })).maxItems(3).default([]),
 }));
 ```
 
 Only `planetId` is eligible for a deployment override. Vault still requires
-explicit profile consent. Use the named import directly for array elements.
+explicit profile consent. For array elements use the named fragment directly
+or an inline AnyVali object with explicit fields. Within an element, mount
+fragments directly or through optional and nullable wrappers, including
+inside nested inline objects. Keep package object schemas, shared schema
+aliases, nested fragment arrays and override markers outside these elements.
+
+Both strict forms above preserve `unknownKeys: 'reject'` in the exported
+schema. Use one form per object with a literal mode. AnyVali 1.2.0 passes
+the outer object's policy to its children during parsing. A default root
+strips extra keys even on strict children. Set `.unknownKeys('reject')` on
+the root to reject extra keys throughout the config.
+
 Each of `minItems` and `maxItems` accepts one decimal integer literal from
 0 through 10,000, at most once. Plain arrays retain the runtime schema's
 unbounded length. A final `default([])` requires a minimum
