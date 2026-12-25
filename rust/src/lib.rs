@@ -21,3 +21,4 @@ pub mod host;
 pub mod http;
 pub mod metrics;
 pub mod observable;
+pub mod timestamp;

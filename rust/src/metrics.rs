@@ -66,9 +66,8 @@ impl Metric {
                 kind,
                 description: description.into(),
                 unit: unit.into(),
-                started: chrono::Utc::now()
-                    .timestamp_nanos_opt()
-                    .unwrap_or_default()
+                started: time::OffsetDateTime::now_utc()
+                    .unix_timestamp_nanos()
                     .to_string(),
                 state: Arc::new(Mutex::new(MetricState {
                     value: state,
@@ -112,9 +111,8 @@ impl Metric {
             (
                 "timestampNs",
                 json!(
-                    chrono::Utc::now()
-                        .timestamp_nanos_opt()
-                        .unwrap_or_default()
+                    time::OffsetDateTime::now_utc()
+                        .unix_timestamp_nanos()
                         .to_string()
                 ),
             ),

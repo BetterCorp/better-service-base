@@ -382,13 +382,13 @@ dependencies = [
  "anyvali",
  "async-trait",
  "bytes",
- "chrono",
  "futures-util",
  "reqwest",
  "rustls",
  "serde",
  "serde_json",
  "tempfile",
+ "time",
  "tokio",
  "tokio-util",
  "uuid",
@@ -478,7 +478,6 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "better-service-base",
- "chrono",
  "tempfile",
  "tokio",
  "uuid",
@@ -494,7 +493,6 @@ dependencies = [
  "base64 0.22.1",
  "better-service-base",
  "bytes",
- "chrono",
  "flate2",
  "futures-util",
  "google-cloud-auth",
@@ -503,11 +501,12 @@ dependencies = [
  "reqwest",
  "rustls",
  "rustls-native-certs",
- "rustls-pemfile",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "time",
  "tokio",
  "tokio-rustls",
  "tokio-util",
@@ -580,10 +579,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
- "js-sys",
  "num-traits",
  "serde",
- "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 
@@ -2656,15 +2653,6 @@ dependencies = [
  "rustls-pki-types",
  "schannel",
  "security-framework",
-]
-
-[[package]]
-name = "rustls-pemfile"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50"
-dependencies = [
- "rustls-pki-types",
 ]
 
 [[package]]

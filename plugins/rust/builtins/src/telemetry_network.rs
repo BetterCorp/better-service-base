@@ -1,5 +1,6 @@
-use crate::telemetry::{Options, level, post, valid_url};
+use crate::telemetry::{Options, TelemetryTime, level, post, valid_url};
 use anyhow::{Context, Result, ensure};
+use rustls_pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use serde_json::{Value, json};
 use std::{net::IpAddr, pin::Pin, sync::Arc, time::Duration};
 use tokio::{
@@ -14,6 +15,16 @@ pub(super) struct Network {
     writer: Option<Pin<Box<dyn AsyncWrite + Send>>>,
     udp: Option<UdpSocket>,
 }
+fn certificates(data: &[u8]) -> Result<Vec<CertificateDer<'static>>> {
+    let chain = CertificateDer::pem_slice_iter(data).collect::<Result<Vec<_>, _>>()?;
+    ensure!(!chain.is_empty(), "certificate required");
+    Ok(chain)
+}
+
+fn private_key(data: &[u8]) -> Result<PrivateKeyDer<'static>> {
+    PrivateKeyDer::from_pem_slice(data).context("private key required")
+}
+
 impl Network {
     pub async fn new(kind: &str, options: Options) -> Result<Self> {
         ensure!(
@@ -58,10 +69,7 @@ impl Network {
             }
             if !options.ca_certificate_path.is_empty() {
                 let data = tokio::fs::read(&options.ca_certificate_path).await?;
-                let certificates =
-                    rustls_pemfile::certs(&mut &data[..]).collect::<std::io::Result<Vec<_>>>()?;
-                ensure!(!certificates.is_empty(), "invalid CA certificate");
-                for cert in certificates {
+                for cert in certificates(&data)? {
                     roots.add(cert)?;
                 }
             }
@@ -75,11 +83,9 @@ impl Network {
                 builder.with_no_client_auth()
             } else {
                 let data = tokio::fs::read(&options.client_certificate_path).await?;
-                let certs =
-                    rustls_pemfile::certs(&mut &data[..]).collect::<std::io::Result<Vec<_>>>()?;
+                let certs = certificates(&data)?;
                 let key = tokio::fs::read(&options.client_key_path).await?;
-                let key =
-                    rustls_pemfile::private_key(&mut &key[..])?.context("private key required")?;
+                let key = private_key(&key)?;
                 builder.with_client_auth_cert(certs, key)?
             };
             Some(Arc::new(config))
@@ -154,7 +160,7 @@ impl Network {
     pub async fn export(&mut self, entries: Vec<Value>) -> Result<()> {
         for entry in entries {
             if self.kind == "observable-graylog" {
-                let mut value = json!({"version":"1.1","host":self.options.hostname,"short_message":entry.get("message").cloned().unwrap_or(Value::Null),"timestamp":entry["timestamp"].as_str().and_then(|v|chrono::DateTime::parse_from_rfc3339(v).ok()).map(|v|v.timestamp_millis()as f64/1000.0).unwrap_or_default(),"level":syslog_level(entry["level"].as_str().unwrap_or("info")),"_facility":self.options.facility,"_plugin":entry["plugin"],"_trace_id":entry["traceId"],"_span_id":entry["spanId"],"_meta":entry["meta"].to_string()});
+                let mut value = json!({"version":"1.1","host":self.options.hostname,"short_message":entry.get("message").cloned().unwrap_or(Value::Null),"timestamp":gelf_timestamp(&entry),"level":syslog_level(entry["level"].as_str().unwrap_or("info")),"_facility":self.options.facility,"_plugin":entry["plugin"],"_trace_id":entry["traceId"],"_span_id":entry["spanId"],"_meta":entry["meta"].to_string()});
                 for (key, field) in self.options.additional_fields.as_object().unwrap() {
                     let key = gelf_key(key);
                     if value.get(&key).is_none() {
@@ -212,22 +218,28 @@ fn gelf_key(key: &str) -> String {
         format!("_{key}")
     }
 }
+fn gelf_timestamp(entry: &Value) -> f64 {
+    entry["timestamp"]
+        .as_str()
+        .and_then(TelemetryTime::parse)
+        .map(|v| v.nanos().div_euclid(1_000_000) as f64 / 1000.0)
+        .unwrap_or_default()
+}
+
 fn syslog_text(priority: u64, entry: &Value, options: &Options) -> Result<String> {
     let timestamp = entry["timestamp"]
         .as_str()
         .context("telemetry timestamp required")?;
+    let parsed = TelemetryTime::parse(timestamp).context("invalid telemetry timestamp")?;
     if options.rfc == "3164" {
-        let timestamp = chrono::DateTime::parse_from_rfc3339(timestamp)
-            .context("invalid telemetry timestamp")?;
         Ok(format!(
             "<{priority}>{} {} {}: {}",
-            timestamp.format("%b %e %H:%M:%S"),
+            parsed.rfc3164()?,
             header(&options.hostname, 255),
             header(&options.app_name, 48),
             entry
         ))
     } else {
-        chrono::DateTime::parse_from_rfc3339(timestamp).context("invalid telemetry timestamp")?;
         Ok(format!(
             "<{priority}>1 {} {} {} - - - {}",
             timestamp,
@@ -291,6 +303,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pem_chain_and_key_selection() -> Result<()> {
+        let cert = "-----BEGIN CERTIFICATE-----\r\nAQID\r\n-----END CERTIFICATE-----\r\n";
+        let other = cert.replace("AQID", "BAUG");
+        for label in ["RSA PRIVATE KEY", "EC PRIVATE KEY", "PRIVATE KEY"] {
+            let key = format!("-----BEGIN {label}-----\nAQID\n-----END {label}-----\n");
+            let bundle = format!("comment\n{cert}{key}{other}{}", key.replace("AQID", "BAUG"));
+            let chain = certificates(bundle.as_bytes())?;
+            assert_eq!(chain.len(), 2);
+            assert_eq!(chain[0].as_ref(), &[1, 2, 3]);
+            assert_eq!(chain[1].as_ref(), &[4, 5, 6]);
+            assert_eq!(private_key(bundle.as_bytes())?.secret_der(), &[1, 2, 3]);
+        }
+        assert!(certificates(b"").is_err());
+        assert!(certificates(b"-----BEGIN CERTIFICATE-----\nAQID\n").is_err());
+        assert!(certificates(cert.replace("AQID", "!!!!").as_bytes()).is_err());
+        assert!(private_key(cert.as_bytes()).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn default_gelf_http_endpoint_formats_ip_authorities() {
         for (host, expected) in [
             ("::1", "http://[::1]:12201/gelf"),
@@ -317,6 +349,38 @@ mod tests {
         };
         assert_eq!(gelf_http_endpoint(&options), options.http_endpoint);
     }
+    #[test]
+    fn syslog_rejects_unsafe_timestamp_separators() {
+        let options = Options {
+            rfc: "5424".into(),
+            ..Options::default()
+        };
+        for separator in ["\n", "\r", "\t", "\0", "X"] {
+            let entry = json!({"timestamp": format!("2026-01-02{separator}03:04:05Z")});
+            assert!(syslog_text(134, &entry, &options).is_err());
+        }
+        for separator in ["T", "t", " "] {
+            let stamp = format!("2026-01-02{separator}03:04:05Z");
+            let line = syslog_text(134, &json!({"timestamp":stamp}), &options).unwrap();
+            assert!(line.starts_with(&format!("<134>1 {stamp} ")));
+        }
+    }
+
+    #[test]
+    fn leap_seconds_keep_wall_time_and_milliseconds() {
+        let entry = json!({"timestamp":"2017-01-01T01:59:60.500+02:00"});
+        assert_eq!(gelf_timestamp(&entry), 1483228800.5);
+        let options = Options {
+            rfc: "3164".into(),
+            ..Options::default()
+        };
+        assert!(
+            syslog_text(134, &entry, &options)
+                .unwrap()
+                .starts_with("<134>Jan  1 01:59:60 ")
+        );
+    }
+
     #[test]
     fn syslog_preserves_event_timestamp() {
         let entry = json!({"timestamp":"2026-01-02T03:04:05+02:00"});

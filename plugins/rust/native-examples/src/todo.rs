@@ -87,7 +87,7 @@ impl Data {
     // ponytail: this file has one process owner; use a database for shared writers.
     fn mutate(&self, operation: &str, value: Value) -> Result<(Value, Option<&'static str>)> {
         let mut state = self.state.lock().unwrap();
-        let now = chrono::Utc::now().to_rfc3339();
+        let now = bsb::timestamp::now();
         let id = value["id"].as_str().unwrap_or_default();
         match operation {
             "create" => {
@@ -266,7 +266,7 @@ impl Service for Todo {
         if seconds > 0 {
             let events = host.events.clone();
             let obs = host.observable.clone();
-            self.tasks.push(tokio::spawn(async move{let mut ticker=tokio::time::interval(Duration::from_secs(seconds));loop{tokio::select!{_=cancel.cancelled()=>return,_=ticker.tick()=>{let(total,completed)={let state=data.state.lock().unwrap();(state.items.len(),state.items.values().filter(|v|v["completed"]==true).count())};if events.emit(&obs,"todo.stats",json!({"total":total,"completed":completed,"pending":total-completed,"timestamp":chrono::Utc::now().to_rfc3339()}),None).await.is_err(){obs.log("error","Todo stats broadcast failed",json!({}));}}}}}));
+            self.tasks.push(tokio::spawn(async move{let mut ticker=tokio::time::interval(Duration::from_secs(seconds));loop{tokio::select!{_=cancel.cancelled()=>return,_=ticker.tick()=>{let(total,completed)={let state=data.state.lock().unwrap();(state.items.len(),state.items.values().filter(|v|v["completed"]==true).count())};if events.emit(&obs,"todo.stats",json!({"total":total,"completed":completed,"pending":total-completed,"timestamp":bsb::timestamp::now()}),None).await.is_err(){obs.log("error","Todo stats broadcast failed",json!({}));}}}}}));
         }
         Ok(())
     }

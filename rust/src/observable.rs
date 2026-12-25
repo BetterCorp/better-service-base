@@ -101,7 +101,7 @@ impl Observable {
         }
     }
     pub fn log(&self, level: &str, message: &str, metadata: Value) {
-        self.backend.record(json!({"signal":"logs","timestamp":chrono::Utc::now().to_rfc3339(),"level":level,"message":message,"meta":metadata,"plugin":self.plugin,"traceId":self.trace.trace_id,"spanId":self.trace.span_id}));
+        self.backend.record(json!({"signal":"logs","timestamp":crate::timestamp::now(),"level":level,"message":message,"meta":metadata,"plugin":self.plugin,"traceId":self.trace.trace_id,"spanId":self.trace.span_id}));
     }
     pub fn info(&self, message: &str, metadata: Value) {
         self.log("info", message, metadata);
@@ -114,7 +114,7 @@ impl Observable {
             observable: obs,
             parent: self.has_parent.then(|| self.trace.span_id.clone()),
             name: name.into(),
-            started: chrono::Utc::now(),
+            started: time::OffsetDateTime::now_utc(),
             error: None,
         }
     }
@@ -123,7 +123,7 @@ pub struct Span {
     pub observable: Observable,
     parent: Option<String>,
     name: String,
-    started: chrono::DateTime<chrono::Utc>,
+    started: time::OffsetDateTime,
     error: Option<String>,
 }
 impl Span {
@@ -133,7 +133,7 @@ impl Span {
 }
 impl Drop for Span {
     fn drop(&mut self) {
-        let mut record = json!({"signal":"traces","name":self.name,"plugin":self.observable.plugin,"traceId":self.observable.trace.trace_id,"spanId":self.observable.trace.span_id,"startedNs":self.started.timestamp_nanos_opt().unwrap_or_default().to_string(),"endedNs":chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default().to_string(),"error":self.error,"attributes":{}});
+        let mut record = json!({"signal":"traces","name":self.name,"plugin":self.observable.plugin,"traceId":self.observable.trace.trace_id,"spanId":self.observable.trace.span_id,"startedNs":self.started.unix_timestamp_nanos().to_string(),"endedNs":time::OffsetDateTime::now_utc().unix_timestamp_nanos().to_string(),"error":self.error,"attributes":{}});
         if let Some(parent) = &self.parent {
             record["parentSpanId"] = json!(parent);
         }
