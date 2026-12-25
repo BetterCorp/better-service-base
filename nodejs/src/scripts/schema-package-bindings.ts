@@ -6,7 +6,7 @@ const IMPORTER = '__bsbImportConfigDocument';
 const MAX_INLINE_BYTES = 1024 * 1024;
 
 // Recognize only the literal array grammar. Never evaluate an argument to discover its value.
-function arrayItem(node: ts.CallExpression, factories: ReadonlySet<string>): ts.Identifier | undefined {
+function arrayItem(node: ts.CallExpression, factories: ReadonlySet<string>): ts.Expression | undefined {
   const methods = new Set<string>();
   let min = 0;
   // Limit authored bounds only. Plain arrays must match the runtime schema.
@@ -32,8 +32,14 @@ function arrayItem(node: ts.CallExpression, factories: ReadonlySet<string>): ts.
   }
   if (call.questionDotToken || call.arguments.length !== 1 || (max !== undefined && min > max)
     || (methods.has('default') && min > 0)) return;
-  const item = call.arguments[0];
-  return ts.isIdentifier(item) ? item : undefined;
+  return call.arguments[0];
+}
+
+function isRejectOptions(node: ts.Expression): boolean {
+  if (!ts.isObjectLiteralExpression(node) || node.properties.length !== 1) return false;
+  const [prop] = node.properties;
+  return ts.isPropertyAssignment(prop) && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))
+    && prop.name.text === 'unknownKeys' && ts.isStringLiteral(prop.initializer) && prop.initializer.text === 'reject';
 }
 
 // Match the call to an imported value, independent of the local AnyVali alias.
@@ -63,6 +69,7 @@ export function bindPackageConfig(
   let hasMarker = false;
   const arrayFactories = new Set<string>();
   const objectFactories = new Set<string>();
+  const baseObjects = new Set<string>();
   const wrappers = new Set<string>();
   for (const statement of file.statements) {
     if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
@@ -71,7 +78,7 @@ export function bindPackageConfig(
       const named = clause?.namedBindings;
       if (provider === base && !clause?.isTypeOnly && named && ts.isNamedImports(named)) {
         if (named.elements.some(item => !item.isTypeOnly && !item.propertyName && item.name.text === 'bsb')) {
-          objectFactories.add('bsb.object');
+          baseObjects.add('bsb.object');
         }
         for (const item of named.elements) {
           if (!item.isTypeOnly && !item.propertyName && ['optional', 'nullable'].includes(item.name.text)) wrappers.add(item.name.text);
@@ -138,7 +145,7 @@ export function bindPackageConfig(
   const declarations = file.statements.filter(ts.isVariableStatement)
     .filter(statement => statement.declarationList.flags & ts.NodeFlags.Const)
     .flatMap(statement => [...statement.declarationList.declarations]);
-  type Position = 'root' | 'field' | 'marked' | 'item';
+  type Position = 'root' | 'field' | 'marked' | 'item' | 'itemField';
   type Result = 'object' | 'fragment' | false;
   const mounted = new Map<ts.Node, Map<Position, { result: Result; bytes: number }>>();
   const replacements = new Map<object, string>();
@@ -151,12 +158,13 @@ export function bindPackageConfig(
   }
   function mount(node: ts.Expression, depth: number, position: Position): Result {
     if (depth > 64) throw new Error('Schema package mount is too deep');
+    const insideItem = position === 'item' || position === 'itemField';
     if (ts.isIdentifier(node)) {
       const binding = bindings.get(node.text);
       if (binding) {
         const selected = packages.get(binding.provider)?.get(binding.name);
         if (!selected) throw new Error(`No selected schema for ${node.text}`);
-        if (selected.fragment ? position === 'root' : position === 'marked' || position === 'item') {
+        if (selected.fragment ? position === 'root' : position === 'marked' || insideItem) {
           throw new Error('Invalid config schema package position');
         }
         // Only the checked JSON document is inlined. Never load the provider module.
@@ -170,7 +178,7 @@ export function bindPackageConfig(
         edits.set(node, replacement);
         return selected.fragment ? 'fragment' : 'object';
       }
-      if (position === 'item' || position === 'marked') return false;
+      if (insideItem || position === 'marked') return false;
       const matches = declarations.filter(decl => ts.isIdentifier(decl.name) && decl.name.text === node.text);
       if (matches.length !== 1 || !matches[0].initializer) return false;
       const decl = matches[0];
@@ -197,7 +205,7 @@ export function bindPackageConfig(
       return result;
     }
     if (!ts.isCallExpression(node) || node.questionDotToken) return false;
-    if (isFactory(node.expression, wrappers) && node.arguments.length === 1) {
+    if (position !== 'item' && isFactory(node.expression, wrappers) && node.arguments.length === 1) {
       return mount(node.arguments[0], depth + 1, position);
     }
     if (position === 'field') {
@@ -208,25 +216,41 @@ export function bindPackageConfig(
       const item = arrayItem(node, arrayFactories);
       if (item) return mount(item, depth + 1, 'item');
     }
-    if (position === 'marked' || position === 'item') return false;
-    if (!isFactory(node.expression, objectFactories) || !node.arguments.length || !ts.isObjectLiteralExpression(node.arguments[0])) return false;
+    if (position === 'marked') return false;
+    // Inspect the receiver without rewriting either strict form. Only the
+    // pinned identifiers are replaced, so AnyVali retains the authored mode.
+    let object = node;
+    const method = node.expression;
+    if (ts.isPropertyAccessExpression(method) && method.name.text === 'unknownKeys') {
+      if (method.questionDotToken || node.arguments.length !== 1 || !ts.isStringLiteral(node.arguments[0])
+        || node.arguments[0].text !== 'reject' || !ts.isCallExpression(method.expression)
+        || method.expression.questionDotToken || method.expression.arguments.length !== 1) return false;
+      object = method.expression;
+    }
+    const anyVali = isFactory(object.expression, objectFactories);
+    if (!anyVali && (insideItem || object !== node || !isFactory(object.expression, baseObjects))) return false;
+    const [shape, options] = object.arguments;
+    if (!shape || !ts.isObjectLiteralExpression(shape)) return false;
     let hasMount: Result = false;
     let explicit = true;
     const keys = new Set<string>();
-    for (const prop of node.arguments[0].properties) {
+    for (const prop of shape.properties) {
       if (!ts.isPropertyAssignment(prop) || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name))) {
         explicit = false;
         continue;
       }
       if (keys.has(prop.name.text)) throw new Error('Duplicate service config property');
       keys.add(prop.name.text);
-      const child = mount(prop.initializer, depth + 1, 'field');
+      const child = mount(prop.initializer, depth + 1, insideItem ? 'itemField' : 'field');
       if (child === 'fragment' || !hasMount) hasMount = child;
     }
     // A spread could hide or replace a mount. Unrelated local objects are
     // left to the source validator and the reserved-identifier check below.
     if (hasMount && !explicit) throw new Error('Package config requires explicit service properties');
-    if (hasMount === 'fragment' && node.arguments.length !== 1) throw new Error('Unexpected config object arguments');
+    if (hasMount === 'fragment' && object.arguments.length !== 1
+      && !(anyVali && object.arguments.length === 2 && isRejectOptions(options))) {
+      throw new Error('Unexpected config object arguments');
+    }
     return hasMount;
   }
   const result = mount(call.arguments[1], 0, 'root');

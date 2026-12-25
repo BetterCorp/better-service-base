@@ -369,16 +369,8 @@ export class Plugin {
 }
 `;
 
-test('built CLI preserves marked and unmarked UUIDv7 fields, array constraints and v1 mounts', t => {
-  const f = fragments(t);
-  f.save(true);
+function extractConfigs(f, scripts) {
   const base = dirname(createRequire(join(f.root, 'package.json')).resolve('@bsb/base/package.json'));
-  const scripts = {
-    'service-planets': fragmentSource.replace('export class Plugin',
-      'export type ConfigInstance = InstanceType<typeof Config>;\nexport class Plugin'),
-    'service-mixed': fragmentSource.replace('IdentifierSchema as Id', 'Settings, IdentifierSchema as Id')
-      .replace('direct: Id', 'settings: Settings, direct: Id'),
-  };
   for (const [service, source] of Object.entries(scripts)) {
     const dir = join(f.root, 'src/plugins', service);
     mkdirSync(dir, { recursive: true });
@@ -387,7 +379,18 @@ test('built CLI preserves marked and unmarked UUIDv7 fields, array constraints a
   const result = spawnSync(process.execPath, ['--import', 'tsx', join(base, 'lib/scripts/extract-schemas-from-source.js')],
     { cwd: f.root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const load = service => JSON.parse(readFileSync(join(f.root, 'src/.bsb/schemas', service + '.json'), 'utf8')).configSchema;
+  return service => JSON.parse(readFileSync(join(f.root, 'src/.bsb/schemas', service + '.json'), 'utf8')).configSchema;
+}
+
+test('built CLI preserves marked and unmarked UUIDv7 fields, array constraints and v1 mounts', t => {
+  const f = fragments(t);
+  f.save(true);
+  const load = extractConfigs(f, {
+    'service-planets': fragmentSource.replace('export class Plugin',
+      'export type ConfigInstance = InstanceType<typeof Config>;\nexport class Plugin'),
+    'service-mixed': fragmentSource.replace('IdentifierSchema as Id', 'Settings, IdentifierSchema as Id')
+      .replace('direct: Id', 'settings: Settings, direct: Id'),
+  });
   assert.deepEqual(configOverridePaths(load('service-mixed')), ['planetId', 'settings.enabled']);
   const doc = load('service-planets');
   assert.deepEqual(configOverridePaths(doc), ['planetId']);
@@ -405,6 +408,74 @@ test('built CLI preserves marked and unmarked UUIDv7 fields, array constraints a
     assert.throws(() => uuid.parse(bad));
     for (const key of ['planetId', 'direct', 'extra', 'ids']) {
       assert.throws(() => schema.parse({ ...data, [key]: key === 'ids' ? [bad] : bad }));
+    }
+  }
+});
+
+test('built CLI matches runtime and portable strict objects and object arrays under both root policies', t => {
+  const f = fragments(t);
+  f.save(true);
+  const source = `
+import { createConfigSchema, pveOverridable } from '@bsb/base';
+import * as av from 'anyvali';
+import { Settings, IdentifierSchema as Id } from '@example/settings';
+export const Config = createConfigSchema({ name: 'Fictional moons' }, av.object({
+  settings: Settings,
+  planetId: pveOverridable(Id),
+  direct: av.optional(av.object({ id: Id }).unknownKeys('reject')),
+  options: av.optional(av.object({ id: Id }, { unknownKeys: 'reject' })),
+  moons: av.array(av.object({ id: Id })).maxItems(3).default([]),
+  strict: av.array(av.object({ id: Id }).unknownKeys('reject')).maxItems(3).default([]),
+  nested: av.array(av.object({ link: av.object({ id: av.nullable(Id) }) }, { unknownKeys: 'reject' })),
+}));
+export class Plugin {
+  static Config = Config;
+}
+`;
+  const load = extractConfigs(f, {
+    'service-default': source,
+    'service-strict': source.replace('}));', "}).unknownKeys('reject'));"),
+  });
+  const shape = { id: uuid };
+  const root = av.object({
+    settings: av.importSchema(f.entry.document),
+    planetId: pveOverridable(uuid),
+    direct: av.optional(av.object(shape).unknownKeys('reject')),
+    options: av.optional(av.object(shape, { unknownKeys: 'reject' })),
+    moons: av.array(av.object(shape)).maxItems(3).default([]),
+    strict: av.array(av.object(shape).unknownKeys('reject')).maxItems(3).default([]),
+    nested: av.array(av.object({ link: av.object({ id: av.nullable(uuid) }) }, { unknownKeys: 'reject' })),
+  });
+  const id = '01234567-89ab-7abc-8def-0123456789ab';
+  const data = { settings: {}, planetId: id, nested: [{ link: { id: null } }] };
+  for (const strict of [false, true]) {
+    const doc = load(strict ? 'service-strict' : 'service-default');
+    const runtime = strict ? root.unknownKeys('reject') : root;
+    assert.deepEqual(doc, JSON.parse(JSON.stringify(runtime.export('extended'))));
+    const extracted = av.importSchema(doc);
+    assert.deepEqual(extracted.export('portable'), runtime.export('portable'));
+    for (const schema of [runtime, extracted, av.importSchema(extracted.export('portable'))]) {
+      assert.deepEqual(configOverridePaths(schema.export('portable')), ['planetId', 'settings.enabled']);
+      assert.deepEqual(schema.parse(data), { ...runtime.parse(data), moons: [], strict: [] });
+      for (const key of ['direct', 'options', 'moons', 'strict']) {
+        const array = key === 'moons' || key === 'strict';
+        const input = row => ({ ...data, [key]: array ? [row] : row });
+        assert.deepEqual(schema.parse(input({ id })), runtime.parse(input({ id })));
+        for (const bad of [id.replace('-7', '-4'), 'invalid']) assert.throws(() => schema.parse(input({ id: bad })));
+        if (array) {
+          assert.equal(schema.parse({ ...data, [key]: Array(3).fill({ id }) })[key].length, 3);
+          assert.throws(() => schema.parse({ ...data, [key]: Array(4).fill({ id }) }));
+        }
+        // AnyVali 1.2 inherits the outer object's policy, even for an explicitly strict child.
+        const extra = input({ id, extra: true });
+        if (strict) assert.throws(() => schema.parse(extra));
+        else assert.deepEqual(schema.parse(extra), runtime.parse(input({ id })));
+        if (key !== 'moons') {
+          const portable = schema.export('portable');
+          const child = av.importSchema({ ...portable, root: portable.root.properties[key] });
+          assert.throws(() => child.parse(extra[key]));
+        }
+      }
     }
   }
 });
@@ -427,6 +498,8 @@ test('bound total expansion across repeated object and fragment mounts, includin
   const source = fragmentSource.replace('const Fields', ['const L0 = Id;', ...layers, 'const Fields'].join('\n'))
     .replace('direct: Id', 'direct: L15');
   assert.throws(() => generate(source), /expansion is too large/);
+  assert.throws(() => generate(source.replace('L0 = Id', "L0 = av.array(av.object({ id: Id }).unknownKeys('reject'))")),
+    /expansion is too large/);
 });
 
 test('reject out-of-scope uses of a shared object mount even without a fragment pin', t => {
@@ -455,10 +528,31 @@ test('reject a renamed marker even when it only wraps an unrelated local field',
 
 test('only explicit config positions accept imported fragments', t => {
   const f = fragments(t);
+  f.save(true);
   const { packages } = f.read();
   const generate = input => extractSchemaSource(input, 'service-planets', 'external', f.root, '@bsb/base', '1.0.0', packages);
   assert.ok(!generate(fragmentSource).includes('@example/settings'));
+  const mixed = fragmentSource.replace('IdentifierSchema as Id', 'Settings, IdentifierSchema as Id');
+  assert.throws(() => generate(mixed.replace('direct: Id', 'direct: av.array(av.object({ id: Id, settings: Settings }))')),
+    /Invalid config schema package position/);
+  const dual = "av.object({ id: Id }, { unknownKeys: 'reject' }).unknownKeys('reject')";
+  for (const expr of [dual, `av.optional(${dual})`, `av.array(${dual})`]) {
+    assert.throws(() => generate(fragmentSource.replace('direct: Id', 'direct: ' + expr)),
+      /Unsupported or ambiguous schema package reference: Id/, expr);
+  }
   for (const expr of [
+    "av.object({ id: Id }).unknownKeys('strip')", 'av.object({ id: Id }).unknownKeys(mode)',
+    "av.object({ id: Id }).unknownKeys?.('reject')", "av.object({ id: Id })?.unknownKeys('reject')",
+    "av.object({ id: Id }).unknownKeys('reject').unknownKeys('reject')",
+    "av.object({ id: Id }, { unknownKeys: 'reject', extra: true })",
+    "av.object({ id: Id }, { ['unknownKeys']: 'reject' })", 'av.object({ id: Id }, { unknownKeys: mode })',
+    "av.object({ id: Id }, { ...options, unknownKeys: 'reject' })", 'av.object({ id: Id }, options)',
+    "av.object({ id: Id }, { unknownKeys: 'reject', unknownKeys: 'reject' })",
+    'av.array(av.object({ id: pveOverridable(Id) }))', 'av.array(av.object({ child: av.object({ id: pveOverridable(Id) }) }))',
+    'av.array(av.object({ id: Id, ...local }))', 'av.array(av.object({ id: av.array(Id) }))',
+    'av.array(av.optional(av.object({ id: Id })))', 'av.array(other.object({ id: Id }))',
+    'av.array(av.object({ id: Id })).maxItems(n)', 'av.array(av.object({ id: Id })).default([{}])',
+    "pveOverridable(av.object({ id: Id }).unknownKeys('reject'))", 'pveOverridable(av.array(av.object({ id: Id })))',
     'av.array(pveOverridable(Id))', 'pveOverridable(av.array(Id))', 'av.array(av.array(Id))',
     'pveOverridable(av.object({ id: Id }))', 'av.array(Id).minItems(1).default([])',
     'av.array(Id).maxItems(n)', 'av.array(Id).minItems(3).maxItems(2)', 'av.array(Id).maxItems(10001)',
@@ -467,6 +561,10 @@ test('only explicit config positions accept imported fragments', t => {
     'av["array"](Id)', 'av?.array(Id)', 'other(Id)', 'Id()', 'pveOverridable(Id, true)',
   ]) assert.throws(() => generate(fragmentSource.replace('direct: Id', 'direct: ' + expr)), undefined, expr);
   for (const source of [
+    fragmentSource.replace('const Fields', 'const Row = av.object({ id: Id });\nconst Fields')
+      .replace('direct: Id', 'direct: av.array(Row)'),
+    fragmentSource.replace('direct: Id', 'direct: av.array(av.object({ id: Id }))')
+      .replace('static Config', 'static EventSchemas = Fields; static Config'),
     fragmentSource.replace('}, Fields);', '}, Id);'),
     fragmentSource.replace('static Config', 'static EventSchemas = Fields; static Config'),
     fragmentSource.replace('export const Config', 'const EventSchemas = Fields;\nexport const Config'),

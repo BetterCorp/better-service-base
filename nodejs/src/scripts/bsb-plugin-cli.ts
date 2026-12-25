@@ -232,7 +232,7 @@ function getCoreSchemasHash(): string {
 }
 
 function getSchemaInputsHash(plugins: PluginInfo[], coreSchemasHash: string): string {
-  const inputs = ['config-fields-v3', `core:${coreSchemasHash}`];
+  const inputs = ['config-fields-v4', `core:${coreSchemasHash}`];
   const packageJsonPath = path.join(CWD, 'package.json');
   if (fs.existsSync(packageJsonPath)) {
     inputs.push(`pkg:${hashFile(packageJsonPath)}`);
