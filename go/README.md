@@ -1,5 +1,20 @@
 # Go BSB host
 
+## Upgrading to AnyVali 2
+
+BSB's `ObjectSchema` defaults to `Strip`. That policy now reaches objects
+inside optional and nullable wrappers, arrays, tuples, records and references.
+A wrapped child set to `Reject` can therefore accept input it previously
+rejected. A child set to `Allow` can lose undeclared fields. Check the parsed
+output as well as validation success before upgrading.
+
+Use `.UnknownKeys(bsb.UnknownKeysReject)` on the root for strict validation.
+Union variants and intersection members choose their own policies. Set them
+individually where needed. If only one child must reject unknown keys under a
+stripping root, validate that child separately against the original input.
+
+## Running the host
+
 Go applications are BSB plugins. The BSB executable owns configuration, observability, transport startup, service ordering and shutdown. Plugin packages register factories and static `bsb.PluginContract` metadata; export never invokes application constructors. Selected packages are linked into a BSB host at build time.
 
 File/environment/Vault configuration, native Rabbit transport, runtime validation, package/client tooling and native observability are implemented. The real broker harness verifies all 20 directed RPC/trace/binary-stream pairs across Node, .NET, Python, Go and Rust, plus absent and crashed consumers. Native implementations live in `../plugins/go`, including seven examples under `../plugins/go/examples`; verification status is tracked in [the implementation plan](../docs/native-go-rust-plan.md).

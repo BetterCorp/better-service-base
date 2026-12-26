@@ -14,7 +14,7 @@
     "preview": "node preview-server.js"
   },
   "devDependencies": {
-    "anyvali": "^1.2.0",
+    "anyvali": "^2.0.1",
     "polka": "^0.5.2",
     "sirv": "^3.0.2",
     "vite": "^8.3.7"

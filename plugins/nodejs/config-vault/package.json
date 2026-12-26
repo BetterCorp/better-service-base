@@ -39,7 +39,7 @@
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.1.0",
-    "anyvali": "^1.2.0",
+    "anyvali": "^2.0.1",
     "h3": "^1.15.4",
     "pg": "^8.23.1",
     "@bsb/base": "^9.9.0"

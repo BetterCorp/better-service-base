@@ -148,6 +148,11 @@ fixture and check that project builds regenerate after a pin update.
 
 ## String fragments for config fields
 
+Use the same AnyVali major version in the application, BSB and every
+provider that shares runtime schema objects. For BSB 10, update those
+packages to AnyVali 2 together. A successful JSON extraction can still
+leave incompatible TypeScript types if a provider installs AnyVali 1.
+
 Publish a string validator separately from the format 1 object file. Older
 extractors check every entry in the object file, including unselected entries.
 Keep that file unchanged. Generate the fragment from the same unmarked
@@ -212,10 +217,11 @@ inside nested inline objects. Keep package object schemas, shared schema
 aliases, nested fragment arrays and override markers outside these elements.
 
 Both strict forms above preserve `unknownKeys: 'reject'` in the exported
-schema. Use one form per object with a literal mode. AnyVali 1.2.0 passes
+schema. Use one form per object with a literal mode. AnyVali 2.0.1 passes
 the outer object's policy to its children during parsing. A default root
 strips extra keys even on strict children. Set `.unknownKeys('reject')` on
-the root to reject extra keys throughout the config.
+the root to reject extra keys in wrapped objects. Union variants and
+intersection members start with their own policies.
 
 Each of `minItems` and `maxItems` accepts one decimal integer literal from
 0 through 10,000, at most once. Plain arrays retain the runtime schema's

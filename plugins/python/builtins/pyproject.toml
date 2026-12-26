@@ -6,11 +6,11 @@ build-backend = "setuptools.build_meta"
 license = "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial"
 license-files = ["LICENSE"]
 name = "bsb-python-builtins"
-version = "9.1.11"
+version = "10.0.0"
 description = "Built-in Python plugins for the BSB host"
 requires-python = ">=3.11"
 dependencies = [
-  "service-base>=9,<10",
+  "service-base>=10,<11",
   "PyYAML>=6.0.5,<7",
   "aio-pika>=10.0.1,<11",
   "cryptography>=50.0.1,<51",

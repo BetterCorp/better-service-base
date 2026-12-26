@@ -38,7 +38,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "anyvali": "^1.2.0",
+    "anyvali": "^2.0.1",
     "@bsb/base": "^9.1.11"
   },
   "devDependencies": {

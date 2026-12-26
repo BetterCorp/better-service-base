@@ -1,6 +1,6 @@
 # BSB Python
 
-BSB is the executable host. Your application is a Python plugin distribution loaded by BSB; installing BSB as a dependency does not start it. Python 3.11+ and AnyVali 1.2.0 or later within 1.x are required.
+BSB is the executable host. Your application is a Python plugin distribution loaded by BSB; installing BSB as a dependency does not start it. Python 3.11+ and AnyVali 2.0.1 or later within 2.x are required.
 
 ## Run an application
 
