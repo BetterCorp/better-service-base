@@ -105,7 +105,7 @@
     "typedoc": "0.28.20"
   },
   "dependencies": {
-    "anyvali": "^1.2.0",
+    "anyvali": "^2.0.1",
     "chokidar": "^6.0.0",
     "uuid": "^14.0.1",
     "yaml": "^2.8.2",

@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { exportSchema } from 'anyvali';
+import { TodoConfigSchema } from '../src/plugins/service-demo-todo/index.js';
 import { TodoHttpServer } from '../src/plugins/service-demo-todo/http-server.js';
+
+test('native demo contract matches the loopback-only HTTP defaults', () => {
+  const path = new URL('../../../contracts/examples/service-demo-todo.json', import.meta.url);
+  const contract = JSON.parse(readFileSync(path, 'utf8'));
+  const http = contract.configSchema.root.properties.http.properties;
+  assert.equal(http.host.default, '127.0.0.1');
+  assert.equal(http.cors.default, false);
+  assert.deepEqual(contract.configSchema, JSON.parse(JSON.stringify(exportSchema(TodoConfigSchema))));
+});
 
 test('unauthenticated demo API rejects non-loopback binds', async () => {
   const server = new TodoHttpServer(

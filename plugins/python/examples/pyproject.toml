@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77.0.3", "wheel", "service-base>=9,<10"]
+requires = ["setuptools>=77.0.3", "wheel", "service-base>=10,<11"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,7 +9,7 @@ name = "bsb-native-examples"
 version = "1.0.0"
 description = "Native Python BSB example plugins loaded by the BSB host"
 requires-python = ">=3.11"
-dependencies = ["service-base>=9,<10"]
+dependencies = ["service-base>=10,<11"]
 
 [project.entry-points."bsb.plugins"]
 service-default0 = "bsb_examples.default0:Plugin"

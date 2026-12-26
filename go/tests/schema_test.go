@@ -1,11 +1,66 @@
 package tests
 
 import (
+	"reflect"
 	"testing"
 
 	av "github.com/BetterCorp/AnyVali/sdk/go"
 	"github.com/bettercorp/service-base/go/bsb"
 )
+
+func TestWrappedObjectPolicies(t *testing.T) {
+	input := map[string]any{"items": []any{map[string]any{"name": "moon", "extra": true}}}
+	clean := map[string]any{"items": []any{map[string]any{"name": "moon"}}}
+	leaf := func(mode bsb.UnknownKeyMode) bsb.BSBSchema {
+		return bsb.ObjectSchema(map[string]av.Schema{"name": bsb.StringSchema()}).UnknownKeys(mode)
+	}
+	allow, reject := leaf(av.Allow), leaf(av.Reject)
+	for _, tc := range []struct {
+		name string
+		root bsb.UnknownKeyMode
+		item bsb.BSBSchema
+		want map[string]any
+	}{
+		{"strip over reject", av.Strip, reject, clean},
+		{"strip over allow", av.Strip, allow, clean},
+		{"reject over allow", av.Reject, allow, nil},
+		{"allow delegates to reject", av.Allow, reject, nil},
+		{"union starts independently", av.Reject, bsb.UnionSchema(allow, bsb.StringSchema()), input},
+		{"intersection starts independently", av.Reject, av.Intersection(allow, allow), input},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := bsb.ObjectSchema(map[string]av.Schema{
+				"items": bsb.OptionalWrap(bsb.ArraySchema(tc.item)),
+			}).UnknownKeys(tc.root)
+			check := func(t *testing.T, schema bsb.BSBSchema) {
+				t.Helper()
+				result := schema.SafeParse(input)
+				if tc.want == nil {
+					if result.Success || len(result.Issues) != 1 || result.Issues[0].Code != av.IssueUnknownKey ||
+						!reflect.DeepEqual(result.Issues[0].Path, []any{"items", 0, "extra"}) {
+						t.Fatalf("expected rejection at items[0].extra, got %+v", result)
+					}
+				} else if !result.Success || !reflect.DeepEqual(result.Data, tc.want) {
+					t.Fatalf("wanted %v, got %+v", tc.want, result)
+				}
+			}
+			t.Run("native", func(t *testing.T) { check(t, root) })
+			for _, mode := range []bsb.ExportMode{bsb.ExportPortable, bsb.ExportExtended} {
+				t.Run(string(mode), func(t *testing.T) {
+					data, err := bsb.ExportSchemaJSON(root, mode)
+					if err != nil {
+						t.Fatal(err)
+					}
+					imported, err := bsb.ImportSchemaJSON(data)
+					if err != nil {
+						t.Fatal(err)
+					}
+					check(t, imported)
+				})
+			}
+		})
+	}
+}
 
 func TestStringSchema(t *testing.T) {
 	s := bsb.StringSchema().MinLength(1).MaxLength(100)

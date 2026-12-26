@@ -646,14 +646,14 @@
             },
             "host": {
               "kind": "string",
-              "default": "0.0.0.0",
+              "default": "127.0.0.1",
               "metadata": {
-                "description": "HTTP server bind address for the todo API"
+                "description": "Loopback bind address for the unauthenticated demo API"
               }
             },
             "cors": {
               "kind": "bool",
-              "default": true,
+              "default": false,
               "metadata": {
                 "description": "Whether CORS is enabled for the todo API"
               }

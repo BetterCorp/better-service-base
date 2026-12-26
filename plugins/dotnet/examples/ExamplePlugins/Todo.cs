@@ -19,7 +19,7 @@ public sealed class TodoConfig
     public HttpConfig Http { get; init; } = new();
     public FeatureConfig Features { get; init; } = new();
     public sealed class StorageConfig { public string Path { get; init; } = ".temp/demo-todos.json"; public int AutoSaveInterval { get; init; } = 5000; public bool PrettyPrint { get; init; } = true; }
-    public sealed class HttpConfig { public int Port { get; init; } = 3000; public string Host { get; init; } = "0.0.0.0"; public bool Cors { get; init; } = true; }
+    public sealed class HttpConfig { public int Port { get; init; } = 3000; public string Host { get; init; } = "127.0.0.1"; public bool Cors { get; init; } }
     public sealed class FeatureConfig { public int StatsInterval { get; init; } = 30; public int MaxTodos { get; init; } = 1000; }
 }
 
